@@ -3,16 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<style>:root{color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mile Marker">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#11151b" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0B1230">
 <title>Mile Marker</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,31 +19,19 @@
 <style>
 /* Layout: the day's workout is a pinned race bib; everything else stays quiet around it. Bottom nav on phones, top nav on desktop. */
 :root {
-  --bg: #eef1f5; --surface: #ffffff; --sunk: #e3e8ee; --fg: #141a24; --muted: #566171; --line: #d4dbe3;
-  --accent: #1d4ed8; --on-accent: #ffffff; --on-band: #ffffff; --warn: #b4410e; --good: #17794a; --danger: #b3261e;
-  --c-easy: #2f7d4f; --c-long: #1f55c4; --c-tempo: #a65f00; --c-intervals: #c02f3a; --c-hills: #7a5a2e;
-  --c-recovery: #16797f; --c-cross: #7246b8; --c-strength: #a23a7e; --c-rest: #6b7686; --c-race: #141a24; --c-other: #55606f;
-  --c-plan: #b5842f; --c-run: #1d4ed8;
+  /* Navy surfaces, orchid buttons, turquoise accents, gem-toned workout types. */
+  --bg: #0B1230; --surface: #121B42; --sunk: #1B2657; --fg: #EEF1FF; --muted: #A9B3DC; --line: #2C3A75;
+  --accent: #16D9E3; --on-accent: #0B1230; --primary: #C74BFF; --on-primary: #0B1230; --on-band: #0B1230;
+  --warn: #FFB627; --good: #1FE07A; --danger: #FF2E63;
+  --c-easy: #1FE07A; --c-long: #2F8CFF; --c-tempo: #FFB627; --c-intervals: #FF2E63; --c-hills: #FF7A3D;
+  --c-recovery: #16D9E3; --c-cross: #8B6CFF; --c-strength: #FF5FC8; --c-rest: #7C87B8; --c-race: #EEF1FF; --c-other: #A9B3DC;
+  --c-plan: #7C87B8; --c-run: #16D9E3;
+  color-scheme: dark;
   --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
   --body: "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #11151b; --surface: #1b2129; --sunk: #242b35; --fg: #e9edf3; --muted: #9ba7b6; --line: #303947;
-  --accent: #7ea4ff; --on-accent: #0c1220; --on-band: #0d1219; --warn: #f0975f; --good: #5fcf95; --danger: #ff8b82;
-  --c-easy: #63c98c; --c-long: #7ea4ff; --c-tempo: #e9ad4c; --c-intervals: #f5808a; --c-hills: #c9a772;
-  --c-recovery: #58c5cb; --c-cross: #b797f0; --c-strength: #e58cc6; --c-rest: #98a4b4; --c-race: #e9edf3; --c-other: #a6b0bd;
-  --c-plan: #b98a38; --c-run: #5b86f0;
-  color-scheme: dark;
-} }
-:root[data-theme="dark"] {
-  --bg: #11151b; --surface: #1b2129; --sunk: #242b35; --fg: #e9edf3; --muted: #9ba7b6; --line: #303947;
-  --accent: #7ea4ff; --on-accent: #0c1220; --on-band: #0d1219; --warn: #f0975f; --good: #5fcf95; --danger: #ff8b82;
-  --c-easy: #63c98c; --c-long: #7ea4ff; --c-tempo: #e9ad4c; --c-intervals: #f5808a; --c-hills: #c9a772;
-  --c-recovery: #58c5cb; --c-cross: #b797f0; --c-strength: #e58cc6; --c-rest: #98a4b4; --c-race: #e9edf3; --c-other: #a6b0bd;
-  --c-plan: #b98a38; --c-run: #5b86f0;
-  color-scheme: dark;
-}
+/* Gemstone: a single dark palette, always on. */
 * { box-sizing: border-box; }
 body { background: var(--bg); color: var(--fg); font: 400 16px/1.5 var(--body); font-variant-numeric: tabular-nums; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
@@ -63,7 +50,7 @@ header.top .wrap { display: flex; align-items: center; justify-content: space-be
 .brand { font: 800 24px/1 var(--display); letter-spacing: .02em; text-transform: uppercase; }
 nav.tabs { display: flex; gap: 4px; }
 nav.tabs a { padding: 8px 14px; border-radius: 6px; text-decoration: none; color: var(--muted); font-weight: 600; font-size: 15px; }
-nav.tabs a[aria-current="page"] { background: var(--fg); color: var(--bg); }
+nav.tabs a[aria-current="page"] { background: var(--sunk); color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 6px 6px 2px 2px; }
 main { padding-block: 24px 48px; }
 @media (max-width: 759px) {
   nav.tabs { position: fixed; inset: auto 0 0 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); justify-content: space-around;
@@ -74,7 +61,7 @@ main { padding-block: 24px 48px; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; cursor: pointer; text-decoration: none; color: var(--fg); }
 .btn:hover { border-color: var(--muted); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.big { min-height: 54px; font-size: 18px; flex: 1 1 180px; }
 .btn.quiet { border-color: transparent; background: transparent; color: var(--accent); padding-inline: 8px; }
@@ -93,7 +80,7 @@ main { padding-block: 24px 48px; }
 .today-grid { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 860px) { .today-grid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: 36px; } }
 .bibs { display: grid; gap: 20px; min-width: 0; }
-.bib { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.bib { position: relative; background: var(--surface); border: 1px solid color-mix(in srgb, var(--t, var(--line)) 45%, var(--line)); border-radius: 5px; overflow: hidden; }
 .bib::before, .bib::after, .bib .pins::before, .bib .pins::after { content: ""; position: absolute; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 1px solid var(--line); z-index: 1; }
 .bib::before { top: 9px; left: 9px; } .bib::after { top: 9px; right: 9px; }
 .bib .pins::before { bottom: 9px; left: 9px; } .bib .pins::after { bottom: 9px; right: 9px; }
@@ -101,6 +88,8 @@ main { padding-block: 24px 48px; }
 .band .kind { font: 800 22px/1.1 var(--display); text-transform: uppercase; letter-spacing: .05em; }
 .band .where { font-size: 14px; white-space: nowrap; }
 .t-race .band { background: var(--t); }
+/* The day's main button takes the workout colour, so each bib reads as one colour. */
+.bib .btn.primary { background: var(--t); border-color: var(--t); color: var(--on-band); }
 .bib-body { padding: 14px 32px 30px; display: grid; gap: 12px; }
 .numeral { font: 800 clamp(92px, 26vw, 148px)/.95 var(--display); letter-spacing: -.005em; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .numeral small { font-size: .3em; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
@@ -133,15 +122,15 @@ main { padding-block: 24px 48px; }
 .day { min-height: 112px; padding: 5px 6px 8px; border-left: 1px solid var(--line); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .day.first { border-left: 0; }
 .day.off { background: var(--bg); }
-.day.off .num { color: var(--muted); opacity: .7; }
+.day.off .num { color: var(--muted); }
 .day-top { display: flex; justify-content: space-between; align-items: center; min-height: 24px; }
 .num { font-size: 14px; font-weight: 600; min-width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; }
 .is-today .num { background: var(--accent); color: var(--on-accent); }
-.add { width: 24px; height: 24px; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; border-radius: 4px; cursor: pointer; opacity: .55; }
+.add { width: 24px; height: 24px; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; border-radius: 4px; cursor: pointer; opacity: .8; }
 .add:hover, .add:focus-visible { opacity: 1; background: var(--sunk); }
 .is-race { box-shadow: inset 0 0 0 2px var(--c-race); }
-.chip { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 5px; align-items: start; width: 100%; padding: 4px 6px; border: 0; border-radius: 4px; text-align: left; font-size: 13px; line-height: 1.25; cursor: pointer; background: color-mix(in srgb, var(--t) 13%, var(--surface)); color: var(--fg); }
-.chip:hover { background: color-mix(in srgb, var(--t) 24%, var(--surface)); }
+.chip { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 5px; align-items: start; width: 100%; padding: 4px 6px; border: 0; border-radius: 4px; text-align: left; font-size: 13px; line-height: 1.25; cursor: pointer; background: color-mix(in srgb, var(--t) 24%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t) 55%, transparent); color: var(--fg); }
+.chip:hover { background: color-mix(in srgb, var(--t) 36%, var(--surface)); }
 .chip b { font-weight: 600; display: block; }
 .chip .mk { display: block; width: 13px; height: 13px; margin-top: 2px; border-radius: 3px; border: 2px solid var(--t); font: 700 10px/9px var(--body); text-align: center; color: var(--on-band); }
 .chip.done .mk { background: var(--t); }
