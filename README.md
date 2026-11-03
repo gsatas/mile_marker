@@ -1,0 +1,99 @@
+# Mile Marker
+
+A self-hosted running plan tracker. It has no dependencies beyond Node or Docker, and each plan is stored as a JSON file in `data/plans`.
+
+## Install with Docker
+
+Copy this folder to your server, then run these commands from inside it:
+
+```sh
+mkdir -p data
+PUID=$(id -u) PGID=$(id -g) docker compose up -d --build
+curl http://127.0.0.1:3000/healthz
+```
+
+The last command should print `{"ok":true}`. The app starts again automatically after a reboot.
+
+If port 3000 is taken, add `MILE_MARKER_PORT=3100` to the start command and use that port in the Tailscale step.
+
+## Install without Docker
+
+This needs Node 18 or newer.
+
+```sh
+node server.js
+```
+
+To keep it running, edit `mile-marker.service` and install it with systemd:
+
+```sh
+sudo cp mile-marker.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mile-marker
+```
+
+## Make it available on Tailscale
+
+The app only listens on the server itself. Tailscale Serve publishes it to your tailnet, not the public internet:
+
+```sh
+sudo tailscale serve --bg --https=443 localhost:3000
+tailscale serve status
+```
+
+The status command shows the address, such as `https://your-server.your-tailnet.ts.net`. Serve resumes on its own after a reboot.
+
+If it reports that HTTPS isn't enabled, turn on MagicDNS and HTTPS certificates in the Tailscale admin console, then run the command again.
+
+To stop publishing it:
+
+```sh
+sudo tailscale serve --https=443 off
+```
+
+Serve uses one configuration per HTTPS port. If you already publish something on 443, choose another port, such as `--https=8443`.
+
+## Install it on your phone
+
+Connect your phone to Tailscale and open the address in your browser.
+
+- **iPhone:** In Safari, tap Share, then Add to Home Screen.
+- **Android:** In Chrome, open the menu, then tap Add to Home screen or Install app.
+
+## Move your data from the Claude version
+
+1. In the Claude version, open **Progress** and choose **Download backup (JSON)**.
+2. On your server's address, open **Progress** and choose **Restore from backup**.
+3. Check the details and confirm.
+
+After that, use one version only. They don't sync with each other.
+
+## Back up your data
+
+Include the `data` folder in your server backups. You can copy it while the app is running because each file is replaced in one step. You can also download a backup from the **Progress** tab.
+
+To restore from a copy of the folder, stop the app, put the `data` folder back and start the app again.
+
+## Update
+
+Replace everything in this folder except `data`, then run:
+
+```sh
+PUID=$(id -u) PGID=$(id -g) docker compose up -d --build
+```
+
+Without Docker, restart the app or run `sudo systemctl restart mile-marker`.
+
+## Good to know
+
+- **Access:** There is no login. Anyone who can reach the server's address on your tailnet can see and change your data, so check who you share that machine with.
+- **Fonts:** The page loads its fonts from Google Fonts when it can, which means your browser contacts Google. Without that connection, it uses system fonts and works the same way.
+- **Connection:** Your device needs Tailscale connected to open the app or save changes. Offline use isn't supported.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| The app can't save, or the container restarts with a permission error | Run `sudo chown -R $(id -u):$(id -g) data`, then start it again with `PUID` and `PGID` set as shown above |
+| The address doesn't load | Run `curl http://127.0.0.1:3000/healthz` on the server. If that works, check `tailscale serve status` and that Tailscale is connected on your device |
+| The container won't start | Run `docker compose logs mile-marker` |

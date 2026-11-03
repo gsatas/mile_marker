@@ -1,0 +1,17 @@
+# Example systemd unit for running without Docker.
+# Replace YOUR_USER and /opt/mile-marker, then copy to /etc/systemd/system/.
+[Unit]
+Description=Mile Marker
+After=network.target
+
+[Service]
+User=YOUR_USER
+WorkingDirectory=/opt/mile-marker
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=DATA_DIR=/opt/mile-marker/data
+ExecStart=/usr/bin/env node server.js
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

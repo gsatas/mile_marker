@@ -1,0 +1,12 @@
+services:
+  mile-marker:
+    build: .
+    container_name: mile-marker
+    restart: unless-stopped
+    # Runs as your user so you own the files in ./data. Set PUID and PGID when you start it.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      # Reachable only from this machine. Tailscale Serve publishes it to your tailnet.
+      - "127.0.0.1:${MILE_MARKER_PORT:-3000}:3000"
+    volumes:
+      - ./data:/data

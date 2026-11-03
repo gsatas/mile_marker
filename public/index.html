@@ -1,0 +1,1700 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mile Marker">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11151b" media="(prefers-color-scheme: dark)">
+<title>Mile Marker</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: the day's workout is a pinned race bib; everything else stays quiet around it. Bottom nav on phones, top nav on desktop. */
+:root {
+  --bg: #eef1f5; --surface: #ffffff; --sunk: #e3e8ee; --fg: #141a24; --muted: #566171; --line: #d4dbe3;
+  --accent: #1d4ed8; --on-accent: #ffffff; --on-band: #ffffff; --warn: #b4410e; --good: #17794a; --danger: #b3261e;
+  --c-easy: #2f7d4f; --c-long: #1f55c4; --c-tempo: #a65f00; --c-intervals: #c02f3a; --c-hills: #7a5a2e;
+  --c-recovery: #16797f; --c-cross: #7246b8; --c-strength: #a23a7e; --c-rest: #6b7686; --c-race: #141a24; --c-other: #55606f;
+  --c-plan: #b5842f; --c-run: #1d4ed8;
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --body: "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151b; --surface: #1b2129; --sunk: #242b35; --fg: #e9edf3; --muted: #9ba7b6; --line: #303947;
+  --accent: #7ea4ff; --on-accent: #0c1220; --on-band: #0d1219; --warn: #f0975f; --good: #5fcf95; --danger: #ff8b82;
+  --c-easy: #63c98c; --c-long: #7ea4ff; --c-tempo: #e9ad4c; --c-intervals: #f5808a; --c-hills: #c9a772;
+  --c-recovery: #58c5cb; --c-cross: #b797f0; --c-strength: #e58cc6; --c-rest: #98a4b4; --c-race: #e9edf3; --c-other: #a6b0bd;
+  --c-plan: #b98a38; --c-run: #5b86f0;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #11151b; --surface: #1b2129; --sunk: #242b35; --fg: #e9edf3; --muted: #9ba7b6; --line: #303947;
+  --accent: #7ea4ff; --on-accent: #0c1220; --on-band: #0d1219; --warn: #f0975f; --good: #5fcf95; --danger: #ff8b82;
+  --c-easy: #63c98c; --c-long: #7ea4ff; --c-tempo: #e9ad4c; --c-intervals: #f5808a; --c-hills: #c9a772;
+  --c-recovery: #58c5cb; --c-cross: #b797f0; --c-strength: #e58cc6; --c-rest: #98a4b4; --c-race: #e9edf3; --c-other: #a6b0bd;
+  --c-plan: #b98a38; --c-run: #5b86f0;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 400 16px/1.5 var(--body); font-variant-numeric: tabular-nums; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+.t-easy { --t: var(--c-easy); } .t-long { --t: var(--c-long); } .t-tempo { --t: var(--c-tempo); }
+.t-intervals { --t: var(--c-intervals); } .t-hills { --t: var(--c-hills); } .t-recovery { --t: var(--c-recovery); }
+.t-cross { --t: var(--c-cross); } .t-strength { --t: var(--c-strength); } .t-rest { --t: var(--c-rest); }
+.t-race { --t: var(--c-race); } .t-other { --t: var(--c-other); }
+
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 10px; }
+.brand { font: 800 24px/1 var(--display); letter-spacing: .02em; text-transform: uppercase; }
+nav.tabs { display: flex; gap: 4px; }
+nav.tabs a { padding: 8px 14px; border-radius: 6px; text-decoration: none; color: var(--muted); font-weight: 600; font-size: 15px; }
+nav.tabs a[aria-current="page"] { background: var(--fg); color: var(--bg); }
+main { padding-block: 24px 48px; }
+@media (max-width: 759px) {
+  nav.tabs { position: fixed; inset: auto 0 0 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); justify-content: space-around;
+    padding: 6px max(16px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  nav.tabs a { flex: 1; text-align: center; padding-block: 11px; }
+  main { padding-block: 16px 104px; }
+}
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; cursor: pointer; text-decoration: none; color: var(--fg); }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.big { min-height: 54px; font-size: 18px; flex: 1 1 180px; }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--accent); padding-inline: 8px; }
+.btn.danger { color: var(--danger); }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.label { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+.notice { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 10px 14px; margin-bottom: 16px; background: var(--sunk); border-radius: 6px; font-size: 15px; }
+
+/* Today */
+.today-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 20px; margin-bottom: 16px; }
+.today-head h1 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; letter-spacing: .01em; text-wrap: balance; }
+.today-grid { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 860px) { .today-grid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: 36px; } }
+.bibs { display: grid; gap: 20px; min-width: 0; }
+.bib { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.bib::before, .bib::after, .bib .pins::before, .bib .pins::after { content: ""; position: absolute; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 1px solid var(--line); z-index: 1; }
+.bib::before { top: 9px; left: 9px; } .bib::after { top: 9px; right: 9px; }
+.bib .pins::before { bottom: 9px; left: 9px; } .bib .pins::after { bottom: 9px; right: 9px; }
+.band { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 9px 32px; background: var(--t); color: var(--on-band); font-weight: 700; }
+.band .kind { font: 800 22px/1.1 var(--display); text-transform: uppercase; letter-spacing: .05em; }
+.band .where { font-size: 14px; white-space: nowrap; }
+.t-race .band { background: var(--t); }
+.bib-body { padding: 14px 32px 30px; display: grid; gap: 12px; }
+.numeral { font: 800 clamp(92px, 26vw, 148px)/.95 var(--display); letter-spacing: -.005em; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.numeral small { font-size: .3em; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+.numeral.word { font-size: clamp(52px, 13vw, 76px); line-height: 1; padding-block: 8px; text-transform: uppercase; }
+.target { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.bib .notes { color: var(--muted); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.stamp { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 10px 12px; border-radius: 5px; background: var(--sunk); font-weight: 600; }
+.stamp.done { color: var(--good); } .stamp.skipped { color: var(--muted); } .stamp.missed { color: var(--warn); }
+.stamp span { color: var(--fg); font-weight: 400; overflow-wrap: anywhere; }
+.side { display: grid; gap: 22px; min-width: 0; }
+.side section { display: grid; gap: 8px; }
+.side section + section { border-top: 1px solid var(--line); padding-top: 18px; }
+.miles { font: 800 38px/1 var(--display); }
+.miles small { font: 500 16px var(--body); color: var(--muted); }
+.track { height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
+.track > i { display: block; height: 100%; background: var(--accent); }
+.row-btn { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; width: 100%; padding: 8px 0; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; cursor: pointer; }
+.row-btn:last-child { border-bottom: 0; }
+.row-btn strong { font-weight: 600; }
+.row-btn .go { color: var(--accent); font-weight: 600; white-space: nowrap; }
+
+/* Calendar */
+.cal-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.cal-head h1 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; }
+.cal-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.icon-btn { width: 44px; padding: 0; font-size: 20px; }
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) 92px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.month .dow { padding: 7px 8px; background: var(--sunk); border-bottom: 1px solid var(--line); }
+.day { min-height: 112px; padding: 5px 6px 8px; border-left: 1px solid var(--line); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.day.first { border-left: 0; }
+.day.off { background: var(--bg); }
+.day.off .num { color: var(--muted); opacity: .7; }
+.day-top { display: flex; justify-content: space-between; align-items: center; min-height: 24px; }
+.num { font-size: 14px; font-weight: 600; min-width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; }
+.is-today .num { background: var(--accent); color: var(--on-accent); }
+.add { width: 24px; height: 24px; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; border-radius: 4px; cursor: pointer; opacity: .55; }
+.add:hover, .add:focus-visible { opacity: 1; background: var(--sunk); }
+.is-race { box-shadow: inset 0 0 0 2px var(--c-race); }
+.chip { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 5px; align-items: start; width: 100%; padding: 4px 6px; border: 0; border-radius: 4px; text-align: left; font-size: 13px; line-height: 1.25; cursor: pointer; background: color-mix(in srgb, var(--t) 13%, var(--surface)); color: var(--fg); }
+.chip:hover { background: color-mix(in srgb, var(--t) 24%, var(--surface)); }
+.chip b { font-weight: 600; display: block; }
+.chip .mk { display: block; width: 13px; height: 13px; margin-top: 2px; border-radius: 3px; border: 2px solid var(--t); font: 700 10px/9px var(--body); text-align: center; color: var(--on-band); }
+.chip.done .mk { background: var(--t); }
+.chip.skipped { opacity: .6; } .chip.skipped b { text-decoration: line-through; } .chip.skipped .mk { border-style: dashed; color: var(--t); }
+.chip.missed { background: none; box-shadow: inset 0 0 0 1px var(--warn); } .chip.missed .mk { border-color: var(--warn); color: var(--warn); }
+.chip.excluded { opacity: .55; background: none; }
+.rest-word { font-size: 13px; color: var(--muted); padding-inline: 6px; }
+.wk { padding: 8px; border-left: 1px solid var(--line); border-top: 1px solid var(--line); background: var(--sunk); font-size: 13px; line-height: 1.3; display: flex; flex-direction: column; gap: 2px; }
+.wk strong { font: 800 20px/1.1 var(--display); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.agenda { display: grid; gap: 22px; }
+.a-week { scroll-margin-top: 72px; display: grid; gap: 4px; }
+.a-head { display: grid; gap: 5px; padding-bottom: 6px; }
+.a-head div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.a-head strong { font: 800 22px/1.1 var(--display); text-transform: uppercase; }
+.a-day { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); align-items: start; }
+.a-day .d { font-size: 14px; font-weight: 600; line-height: 1.25; padding-top: 5px; }
+.a-day.is-today .d { color: var(--accent); }
+.a-day.is-race .d::after { content: " Race"; display: block; font-size: 12px; color: var(--muted); }
+.a-day.is-race { box-shadow: none; }
+.a-day .list { display: grid; gap: 5px; min-width: 0; }
+.a-day .chip { font-size: 15px; padding: 8px 10px; min-height: 40px; }
+.a-day .rest-word { padding: 7px 0; font-size: 15px; }
+
+/* Import */
+.import { display: grid; gap: 28px; max-width: 840px; }
+.import h1 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; }
+.step { display: grid; gap: 12px; }
+.step h2 { font: 800 24px/1.1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+.step p { max-width: 65ch; }
+details.prompt { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+details.prompt summary { padding: 11px 14px; font-weight: 600; cursor: pointer; }
+pre.code { margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; }
+.field { display: grid; gap: 5px; min-width: 0; }
+.field > span, fieldset legend { font-weight: 600; font-size: 14px; padding: 0; }
+input[type=text], input[type=date], input[type=number], input[type=url], select, textarea { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+textarea { resize: vertical; }
+#csv { min-height: 170px; font: 13px/1.5 var(--mono); }
+.fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.preview { display: grid; gap: 14px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.facts div { display: grid; gap: 2px; }
+.facts strong { font: 800 24px/1.1 var(--display); }
+.issues { margin: 0; padding: 12px 14px 12px 32px; border-radius: 6px; background: var(--sunk); display: grid; gap: 4px; font-size: 15px; }
+.issues.err { color: var(--danger); } .issues.warn { color: var(--warn); }
+.issues li span { color: var(--fg); }
+.check { display: flex; gap: 10px; align-items: flex-start; }
+.check input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.scroll { overflow: auto; max-height: 340px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { position: sticky; top: 0; background: var(--sunk); font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+td.nw, th.nw { white-space: nowrap; }
+
+/* Sheet */
+dialog { width: min(520px, 100%); max-height: min(92dvh, 760px); padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); }
+dialog::backdrop { background: rgba(10, 14, 20, .55); }
+@media (max-width: 759px) { dialog { margin: auto 0 0; max-width: 100%; border-radius: 12px 12px 0 0; border-width: 1px 0 0; } }
+.sheet { display: grid; gap: 16px; padding: 18px max(18px, env(safe-area-inset-left, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)); }
+.sheet h2 { font: 800 28px/1.05 var(--display); text-transform: uppercase; }
+.sheet-sub { color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg label { position: relative; text-align: center; cursor: pointer; }
+.seg label + label { border-left: 1px solid var(--line); }
+.seg input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.seg span { display: block; padding: 10px 4px; font-weight: 600; font-size: 15px; }
+.seg input:checked + span { background: var(--fg); color: var(--bg); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -3px; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.sheet-actions .spacer { flex: 1; }
+.form-error { color: var(--danger); font-size: 14px; }
+
+/* Progress */
+.progress { display: grid; gap: 28px; }
+.progress-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; }
+.progress-head h1 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; }
+.progress-head select { width: auto; max-width: 100%; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 14px 20px; }
+.stat { display: grid; gap: 2px; align-content: start; }
+.stat strong { font: 800 clamp(40px, 8vw, 56px)/1 var(--display); }
+.stat.hero strong { color: var(--accent); }
+@media (max-width: 559px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat.hero { grid-column: 1 / -1; } }
+.parts { display: flex; gap: 2px; height: 12px; margin-top: 12px; border-radius: 4px; overflow: hidden; }
+.parts i { display: block; min-width: 2px; }
+.parts .p-done { background: var(--good); } .parts .p-skipped { background: var(--muted); } .parts .p-missed { background: var(--warn); } .parts .p-upcoming { background: var(--sunk); }
+.parts-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.charts { display: grid; gap: 28px 32px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .chart-card.full { grid-column: 1 / -1; } }
+.chart-card { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.chart-card h2, .data-section h2 { font: 800 24px/1.1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+.chart-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.chart-key span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-key i { width: 16px; height: 0; border-top: 3px solid var(--k); }
+.chart-key i.dash { border-top-style: dashed; }
+.chart-key i.bar { height: 10px; width: 10px; border-top: 0; border-radius: 2px; background: var(--k); }
+.chart { position: relative; touch-action: pan-y; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { font-family: var(--body); font-size: 12px; fill: var(--muted); }
+.chart text.value { fill: var(--fg); font-weight: 600; }
+.tip { position: absolute; z-index: 2; top: 0; pointer-events: none; width: max-content; max-width: 210px; padding: 7px 10px; background: var(--fg); color: var(--bg); border-radius: 5px; font-size: 13px; line-height: 1.4; }
+.tip b { font-weight: 700; display: block; }
+details.numbers summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+details.numbers .scroll { margin-top: 10px; }
+.data-section { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 22px; }
+.plan-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.plan-row strong { overflow-wrap: anywhere; }
+.plan-row .actions { margin: 0; gap: 8px; }
+.tag { display: inline-block; padding: 1px 7px; margin-left: 6px; border-radius: 4px; background: var(--sunk); font-size: 12px; font-weight: 600; }
+.sheet-links { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-top: 2px; }
+.chip[draggable="true"] { cursor: grab; }
+.day.dragover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); box-shadow: inset 0 0 0 2px var(--accent); }
+.moved { color: var(--muted); font-weight: 700; }
+.undo-bar { justify-content: space-between; align-items: center; }
+.change-list { margin: 0; padding-left: 20px; display: grid; gap: 3px; font-size: 15px; }
+.toast { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 32px); display: flex; gap: 14px; align-items: center; padding: 10px 14px; background: var(--fg); color: var(--bg); border-radius: 6px; font-size: 15px; }
+.toast button { background: none; border: 0; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; padding: 4px; }
+@media (min-width: 760px) { .toast { bottom: 24px; } }
+.empty { display: grid; gap: 14px; max-width: 58ch; padding-block: 16px; }
+.empty h1 { font: 800 clamp(34px, 7vw, 52px)/1.05 var(--display); text-transform: uppercase; text-wrap: balance; }
+.empty .actions { margin-top: 2px; }
+@media (prefers-reduced-motion: no-preference) { .btn, .chip { transition: background-color .12s, border-color .12s; } }
+</style>
+
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">Mile Marker</div>
+    <nav class="tabs" aria-label="Views">
+      <a href="#today" data-nav="today">Today</a>
+      <a href="#calendar" data-nav="calendar">Calendar</a>
+      <a href="#progress" data-nav="progress">Progress</a>
+      <a href="#import" data-nav="import">Import</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="status-note" class="notice" hidden></div>
+  <div id="v-today"><p class="muted">Loading your plan…</p></div>
+  <div id="v-calendar" hidden></div>
+  <div id="v-progress" class="progress" hidden></div>
+  <div id="v-import" class="import" hidden>
+    <h1>Import a plan</h1>
+    <p id="replace-note" class="notice" hidden></p>
+
+    <section class="step">
+      <h2>1. Convert your plan to CSV</h2>
+      <p>Give an LLM this prompt with your plan pasted or attached below it. Then bring back the CSV it returns.</p>
+      <div class="actions"><button class="btn" type="button" data-action="copy-prompt" id="copy-btn">Copy prompt</button></div>
+      <details class="prompt">
+        <summary>Show the prompt</summary>
+        <pre class="code" id="prompt-text">Convert the running plan below into a CSV. Output only the CSV, with no commentary or code fences.
+
+Use exactly this header:
+week,day,type,distance,duration_min,target,notes
+
+Rules:
+- Create one row per workout. Use multiple rows if a day has more than one workout.
+- week: a whole number, with the plan's first week as 1.
+- day: Mon, Tue, Wed, Thu, Fri, Sat or Sun.
+- type: easy, long, tempo, intervals, hills, recovery, cross, strength, rest, race or other. Use other if nothing fits.
+- distance: the total for the workout as a plain number, with no unit. Use one unit throughout the file, and convert if the plan mixes units.
+- duration_min: whole minutes, only if the plan gives a duration.
+- target: the pace, effort or workout structure, if the plan gives one.
+- notes: any other instructions from the plan.
+- Leave a field empty if the plan doesn't give that information. Do not invent workouts, distances, paces or notes.
+- If the plan gives a distance range, use the midpoint in distance and put the range in notes.
+- If a workout's total distance isn't stated, leave distance empty and put the details in target.
+- If the plan doesn't assign specific days, keep the order within each week and use this default: rest Mon, then workouts Tue through Sun with the long run on Sun.
+- Mark the goal race with type race. Use double quotes around any value containing a comma.
+
+Before responding, check that every row has exactly seven columns.
+
+Plan:</pre>
+      </details>
+    </section>
+
+    <section class="step">
+      <h2>2. Add the CSV and race details</h2>
+      <label class="field"><span>Paste the CSV</span><textarea id="csv" spellcheck="false" placeholder="week,day,type,distance,duration_min,target,notes"></textarea></label>
+      <div class="actions" style="align-items:center">
+        <label class="btn" for="csv-file">Choose a CSV file</label>
+        <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
+        <button class="link" type="button" data-action="use-sample">Use the example plan</button>
+      </div>
+      <div class="fields">
+        <label class="field"><span>Plan name</span><input id="plan-name" type="text" placeholder="Spring Marathon 2027" autocomplete="off"></label>
+        <label class="field"><span>Race date</span><input id="race-date" type="date"></label>
+        <label class="field"><span>Distance unit</span><select id="unit"><option value="mi">Miles</option><option value="km">Kilometers</option></select></label>
+      </div>
+    </section>
+
+    <section class="step">
+      <h2>3. Check the dates</h2>
+      <div id="preview" class="preview"><p class="muted">Your dated schedule appears here once you add a CSV and a race date.</p></div>
+      <div class="actions"><button class="btn primary big" type="button" data-action="confirm-import" id="confirm-import" disabled>Start this plan</button></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <form class="sheet" id="sheet-form" novalidate>
+    <div>
+      <h2 id="sheet-title"></h2>
+      <p class="sheet-sub" id="sheet-sub"></p>
+    </div>
+
+    <div class="two" id="add-fields" hidden>
+      <label class="field"><span>Date</span><input id="add-date" type="date"></label>
+      <label class="field"><span>Type</span><select id="add-type"></select></label>
+    </div>
+
+    <fieldset id="status-field" hidden>
+      <legend>Status</legend>
+      <div class="seg">
+        <label><input type="radio" name="status" id="st-done" value="done"><span>Done</span></label>
+        <label><input type="radio" name="status" id="st-skipped" value="skipped"><span>Skipped</span></label>
+        <label><input type="radio" name="status" id="st-planned" value="planned"><span>Not logged</span></label>
+      </div>
+    </fieldset>
+
+    <div id="actual-fields" style="display:grid;gap:16px">
+      <div class="two">
+        <label class="field"><span id="dist-label">Distance</span><input id="f-dist" type="number" min="0" step="any" inputmode="decimal"></label>
+        <label class="field"><span>Time (minutes)</span><input id="f-dur" type="number" min="0" step="1" inputmode="numeric"></label>
+      </div>
+      <fieldset>
+        <legend>Effort, 1 easy to 5 all-out</legend>
+        <div class="seg">
+          <label><input type="radio" name="effort" id="ef-1" value="1"><span>1</span></label>
+          <label><input type="radio" name="effort" id="ef-2" value="2"><span>2</span></label>
+          <label><input type="radio" name="effort" id="ef-3" value="3"><span>3</span></label>
+          <label><input type="radio" name="effort" id="ef-4" value="4"><span>4</span></label>
+          <label><input type="radio" name="effort" id="ef-5" value="5"><span>5</span></label>
+        </div>
+      </fieldset>
+    </div>
+
+    <label class="field" id="notes-field"><span id="notes-label">Notes</span><textarea id="f-notes" rows="2"></textarea></label>
+    <label class="field" id="link-field"><span>Smashrun link</span><input id="f-link" type="url" inputmode="url" placeholder="https://smashrun.com/…"></label>
+    <p class="form-error" id="form-error" hidden></p>
+    <div class="sheet-links" id="sheet-links" hidden>
+      <button class="link" type="button" id="link-move" data-action="tool-move">Move to date</button>
+      <button class="link" type="button" id="link-edit" data-action="tool-edit">Edit workout</button>
+      <button class="link" type="button" id="link-race" data-action="tool-race">Change race date</button>
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn danger" type="button" id="sheet-delete" data-action="delete-run" hidden>Delete run</button>
+      <span class="spacer"></span>
+      <button class="btn" type="button" data-action="close-sheet">Cancel</button>
+      <button class="btn primary" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="tool-sheet" aria-labelledby="tool-title">
+  <form class="sheet" id="tool-form" novalidate>
+    <div>
+      <h2 id="tool-title"></h2>
+      <p class="sheet-sub" id="tool-sub"></p>
+    </div>
+    <div id="tool-body" style="display:grid;gap:14px"></div>
+    <p class="form-error" id="tool-error" hidden></p>
+    <div class="sheet-actions">
+      <button class="btn danger" type="button" id="tool-delete" data-action="tool-delete" hidden>Delete workout</button>
+      <span class="spacer"></span>
+      <button class="btn" type="button" data-action="close-tool">Cancel</button>
+      <button class="btn primary" type="submit" id="tool-submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="selfhost.js"></script>
+<script>
+/* ---------- Dates: calendar days are YYYY-MM-DD strings, never times ---------- */
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const TYPES = ['easy', 'long', 'tempo', 'intervals', 'hills', 'recovery', 'cross', 'strength', 'rest', 'race', 'other'];
+const TYPE_LABEL = { easy: 'Easy run', long: 'Long run', tempo: 'Tempo', intervals: 'Intervals', hills: 'Hills', recovery: 'Recovery run', cross: 'Cross-training', strength: 'Strength', rest: 'Rest', race: 'Race', other: 'Workout' };
+const SHORT_LABEL = { easy: 'Easy', long: 'Long', tempo: 'Tempo', intervals: 'Intervals', hills: 'Hills', recovery: 'Recovery', cross: 'Cross', strength: 'Strength', rest: 'Rest', race: 'Race', other: 'Other' };
+const NO_MILEAGE = new Set(['cross', 'strength', 'rest']);
+const RUN_TYPES = new Set(['easy', 'long', 'tempo', 'intervals', 'hills', 'recovery', 'race']);
+
+const pad = n => String(n).padStart(2, '0');
+const toUtc = iso => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+const fromUtc = ms => new Date(ms).toISOString().slice(0, 10);
+const addDays = (iso, n) => fromUtc(toUtc(iso) + n * 864e5);
+const daysBetween = (a, b) => Math.round((toUtc(b) - toUtc(a)) / 864e5);
+const dayIndex = iso => (new Date(toUtc(iso)).getUTCDay() + 6) % 7;
+const monday = iso => addDays(iso, -dayIndex(iso));
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const fmt = (iso, opts) => new Date(toUtc(iso)).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
+const fmtDay = iso => fmt(iso, { weekday: 'short', month: 'short', day: 'numeric' });
+const fmtShort = iso => fmt(iso, { month: 'short', day: 'numeric' });
+const num = n => { const r = Math.round(n * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1); };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/* ---------- CSV parsing and validation ---------- */
+function parseCsv(input) {
+  const text = input.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n').map(l => (/^\s*```/.test(l) ? '' : l)).join('\n');
+  const rows = [];
+  let cells = [], cur = '', quoted = false, line = 1, start = 1;
+  const endRow = () => { cells.push(cur); if (cells.some(c => c.trim() !== '')) rows.push({ line: start, cells }); cells = []; cur = ''; };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else quoted = false; }
+      else { if (c === '\n') line++; cur += c; }
+    } else if (c === '"' && cur.trim() === '') { quoted = true; cur = ''; }
+    else if (c === ',') { cells.push(cur); cur = ''; }
+    else if (c === '\n') { endRow(); line++; start = line; }
+    else cur += c;
+  }
+  const unterminatedAt = quoted ? start : null;
+  endRow();
+  return { rows, unterminatedAt };
+}
+
+function dayFromText(raw) {
+  const v = raw.trim().toLowerCase().slice(0, 3);
+  return DAYS.find(d => d.toLowerCase() === v && /^(mon|tue|tues|wed|weds|wednes|thu|thur|thurs|fri|sat|satur|sun)(day)?$/.test(raw.trim().toLowerCase())) || null;
+}
+
+function validateCsv(input) {
+  const errors = [], warnings = [], rows = [];
+  const { rows: raw, unterminatedAt } = parseCsv(input);
+  if (!raw.length) return { errors: [{ msg: 'The CSV is empty.' }], warnings, rows };
+  if (unterminatedAt) errors.push({ line: unterminatedAt, msg: 'A quote is never closed in this row.' });
+  const header = raw[0].cells.map(h => h.trim().toLowerCase());
+  const missing = ['week', 'day', 'type'].filter(h => !header.includes(h));
+  if (missing.length) return { errors: [{ line: raw[0].line, msg: `The header is missing ${missing.join(', ')}. It should start with week,day,type.` }], warnings, rows };
+  const col = name => header.indexOf(name);
+  const get = (cells, name) => (col(name) >= 0 ? (cells[col(name)] ?? '').trim() : '');
+
+  let unplannedSkipped = 0;
+  raw.slice(1).forEach(({ line, cells }, order) => {
+    const problems = [];
+    const weekRaw = get(cells, 'week');
+    /* Mile Marker's own CSV export includes unplanned runs, which have no plan week. */
+    if (!weekRaw && col('scheduled_date') >= 0) { unplannedSkipped++; return; }
+    const week = /^\d+$/.test(weekRaw) ? Number(weekRaw) : NaN;
+    if (!(week >= 1)) problems.push(`week "${weekRaw}" must be a whole number from 1`);
+    const dayRaw = get(cells, 'day');
+    const day = dayFromText(dayRaw);
+    if (!day) problems.push(`day "${dayRaw}" must be Mon to Sun`);
+    const type = get(cells, 'type').toLowerCase();
+    if (!TYPES.includes(type)) problems.push(`type "${get(cells, 'type')}" isn't one of ${TYPES.join(', ')}`);
+    const number = (name, label) => {
+      const v = get(cells, name);
+      if (v === '') return null;
+      if (!/^\d*\.?\d+$/.test(v)) { problems.push(`${label} "${v}" must be a plain number`); return null; }
+      return Number(v);
+    };
+    const distance = number('distance', 'distance');
+    const duration = number('duration_min', 'duration_min');
+    if (problems.length) { errors.push({ line, msg: `${problems.join('; ')}.` }); return; }
+    rows.push({ line, order, week, day, type, distance, duration_min: duration === null ? null : Math.round(duration), target: get(cells, 'target'), notes: get(cells, 'notes') });
+  });
+
+  if (!raw.slice(1).length) errors.push({ msg: 'The CSV has a header but no workouts.' });
+  if (unplannedSkipped) warnings.push(`${plural(unplannedSkipped, 'unplanned run')} from the export won't be imported.`);
+  if (rows.length) {
+    const noSize = rows.filter(r => RUN_TYPES.has(r.type) && r.distance === null && r.duration_min === null);
+    if (noSize.length) warnings.push(`${plural(noSize.length, 'run')} ${noSize.length === 1 ? 'has' : 'have'} no distance or duration (${noSize.slice(0, 4).map(r => `week ${r.week} ${r.day}`).join(', ')}${noSize.length > 4 ? ', and more' : ''}). ${noSize.length === 1 ? "It won't count" : "They won't count"} toward planned distance.`);
+    const races = rows.filter(r => r.type === 'race').length;
+    if (races === 0) warnings.push('There is no race row, so the last workout will land on the race date.');
+    if (races > 1) warnings.push(`There are ${races} race rows. The last one will land on the race date.`);
+    const weeks = new Set(rows.map(r => r.week));
+    const hi = Math.max(...weeks), gaps = [];
+    for (let w = 1; w <= hi; w++) if (!weeks.has(w)) gaps.push(w);
+    if (gaps.length) warnings.push(`Week${gaps.length === 1 ? '' : 's'} ${gaps.slice(0, 8).join(', ')}${gaps.length > 8 ? ', and more' : ''} ${gaps.length === 1 ? 'is' : 'are'} missing from the plan.`);
+  }
+  return { errors, warnings, rows };
+}
+
+/* ---------- Race-date anchoring ---------- */
+const position = r => r.week * 7 + DAYS.indexOf(r.day);
+function anchorRows(rows, raceDate) {
+  const byPos = (a, b) => position(a) - position(b) || a.order - b.order;
+  const sorted = [...rows].sort(byPos);
+  const races = sorted.filter(r => r.type === 'race');
+  const anchor = races.length ? races[races.length - 1] : sorted[sorted.length - 1];
+  return sorted.map(r => ({ ...r, date: addDays(raceDate, position(r) - position(anchor)) }));
+}
+
+function buildPlan({ name, race_date, unit, rows, excludePast, today, id, sample }) {
+  const dated = anchorRows(rows, race_date);
+  const workouts = {};
+  dated.forEach((r, i) => {
+    const wid = `w${String(i).padStart(4, '0')}`;
+    workouts[wid] = {
+      plan_week: r.week, plan_day: r.day, sort_order: i, original_date: r.date, scheduled_date: r.date, type: r.type,
+      planned_distance: r.distance, planned_duration_min: r.duration_min, target: r.target, notes: r.notes,
+      status: 'planned', excluded: !!(excludePast && r.date < today && r.type !== 'race'),
+      actual_distance: null, actual_duration_min: null, effort: null, log_notes: '', smashrun_url: ''
+    };
+  });
+  const plan = { name, race_date, unit, status: 'active', created_at: new Date().toISOString(), workouts };
+  if (sample) plan.is_sample = true;
+  return { id, ...plan };
+}
+
+/* ---------- Plan-derived values ---------- */
+function statusOf(w, today) {
+  if (w.status === 'done' || w.status === 'skipped') return w.status;
+  if (w.type === 'rest') return 'rest';
+  if (w.excluded) return 'excluded';
+  return w.scheduled_date < today ? 'missed' : 'planned';
+}
+const list = plan => Object.entries(plan.workouts || {}).map(([id, w]) => ({ id, ...w })).filter(w => !w.deleted)
+  .sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date) || (a.sort_order ?? 1e9) - (b.sort_order ?? 1e9));
+const plannedDist = w => (!w.excluded && w.plan_week != null && !NO_MILEAGE.has(w.type) ? (w.planned_distance || 0) : 0);
+const actualDist = w => (w.status === 'done' && !NO_MILEAGE.has(w.type) ? (w.actual_distance || 0) : 0);
+function weekTotals(all, mon) {
+  const sun = addDays(mon, 6), inWeek = all.filter(w => w.scheduled_date >= mon && w.scheduled_date <= sun);
+  const counts = {};
+  inWeek.forEach(w => { if (w.plan_week != null) counts[w.plan_week] = (counts[w.plan_week] || 0) + 1; });
+  const planWeek = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a - b)[0] ?? null;
+  return { planned: inWeek.reduce((s, w) => s + plannedDist(w), 0), actual: inWeek.reduce((s, w) => s + actualDist(w), 0), planWeek, workouts: inWeek };
+}
+const sizeText = (w, unit) => (w.planned_distance != null ? `${num(w.planned_distance)} ${unit}` : w.planned_duration_min != null ? `${w.planned_duration_min} min` : '');
+
+/* ---------- Example plan (only used when you ask for it) ---------- */
+function sampleCsv() {
+  const longs = [6, 7, 8, 6, 9, 10, 8, 11, 12, 9, 7, 13.1];
+  const mids = [4, 4, 5, 4, 5, 5, 4, 6, 6, 5, 4, 3];
+  const q = ['6 x 400m at 5K pace', '4 x 800m at 10K pace', '20 min at tempo', '5 x 400m at 5K pace', '5 x 800m at 10K pace', '25 min at tempo', '6 x 400m at 5K pace', '6 x 800m at 10K pace', '30 min at tempo', '4 x 800m at 10K pace', '15 min at tempo', '4 x 200m strides'];
+  const lines = ['week,day,type,distance,duration_min,target,notes'];
+  longs.forEach((long, i) => {
+    const wk = i + 1, final = wk === 12;
+    lines.push(`${wk},Mon,rest,,,,`);
+    lines.push(`${wk},Tue,easy,${mids[i]},,Conversational pace,`);
+    const quality = /tempo/.test(q[i]) ? 'tempo' : 'intervals';
+    lines.push(`${wk},Wed,${final ? 'easy' : quality},${final ? 3 : mids[i] + 1},,${q[i]},${final ? 'Keep it light' : 'Includes warm-up and cool-down'}`);
+    lines.push(`${wk},Thu,cross,,${final ? 20 : 40},Easy effort,Bike or swim`);
+    lines.push(`${wk},Fri,rest,,,,`);
+    lines.push(`${wk},Sat,${final ? 'recovery' : 'easy'},${final ? 2 : 3},,${final ? 'Shake-out' : 'Conversational pace'},`);
+    lines.push(`${wk},Sun,${final ? 'race' : 'long'},${long},,${final ? 'Goal race' : 'Easy, finish strong'},${final ? 'Half marathon' : wk % 4 === 0 ? 'Cutback week' : ''}`);
+  });
+  return lines.join('\n');
+}
+
+/* ---------- Storage ---------- */
+const state = { plans: [], ready: false, memoryOnly: false, colRef: null, view: 'today', calMonth: null, sheet: null, imported: null };
+const $ = id => document.getElementById(id);
+let writes = Promise.resolve();
+
+const activePlan = () => state.plans.filter(p => p.status === 'active').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+
+function enqueue(fn) {
+  const attempt = () => fn().catch(e => {
+    if (e && e.code === 'unavailable') return new Promise(r => setTimeout(r, 600 + Math.random() * 800)).then(fn);
+    throw e;
+  });
+  writes = writes.then(attempt).catch(e => {
+    toast(e && e.code === 'quota_exceeded' ? 'Your storage is full, so that change wasn’t saved.' : 'That change wasn’t saved. Check your connection and try again.');
+    console.error(e);
+  });
+  return writes;
+}
+function commitPlan(plan, changes) {
+  const mine = state.plans.find(p => p.id === plan.id);
+  Object.entries(changes).forEach(([key, value]) => {
+    if (key !== 'workouts') { mine[key] = value; return; }
+    mine.workouts = { ...mine.workouts };
+    Object.entries(value).forEach(([wid, fields]) => { mine.workouts[wid] = { ...(mine.workouts[wid] || {}), ...fields }; });
+  });
+  renderPlanViews();
+  if (state.colRef) enqueue(() => state.colRef.doc(plan.id).update(changes));
+}
+function patchWorkout(plan, wid, fields) { commitPlan(plan, { workouts: { [wid]: fields } }); }
+
+/* A schedule change remembers the values it replaced, so it can be undone later or from another device. */
+function applyChange(plan, label, edits, top = {}) {
+  const items = Object.entries(edits).map(([id, fields]) => {
+    const before = {};
+    Object.keys(fields).forEach(k => { before[k] = plan.workouts[id] ? plan.workouts[id][k] ?? null : null; });
+    return { id, before };
+  });
+  const last_change = { label, at: new Date().toISOString(), items, race_date: top.race_date ? plan.race_date : null };
+  commitPlan(plan, { workouts: edits, ...top, last_change });
+  toast(label, 'Undo', undoLast);
+}
+function undoLast() {
+  const plan = activePlan(), lc = plan && plan.last_change;
+  if (!lc) return;
+  const workouts = {};
+  lc.items.forEach(({ id, before }) => { workouts[id] = before; });
+  const changes = { workouts, last_change: null };
+  if (lc.race_date) changes.race_date = lc.race_date;
+  commitPlan(plan, changes);
+  toast('Change undone.');
+}
+
+const isMoved = w => w.plan_week != null && w.original_date && w.scheduled_date !== w.original_date;
+const isMovable = w => w.status === 'planned' && w.plan_week != null;
+const describe = w => `${TYPE_LABEL[w.type].toLowerCase()}`;
+function moveEdit(w, to, today) {
+  const fields = { scheduled_date: to };
+  if (w.excluded && to >= today) fields.excluded = false;
+  return fields;
+}
+function moveError(plan, w, to) {
+  if (!to) return 'Choose a date.';
+  if (w.plan_week != null && to >= plan.race_date) return `Race day is ${fmtDay(plan.race_date)}. Choose an earlier date.`;
+  return null;
+}
+function moveWorkout(wid, to) {
+  const plan = activePlan(), w = plan && plan.workouts[wid];
+  if (!w || w.type === 'race' || to === w.scheduled_date) return null;
+  const err = moveError(plan, w, to);
+  if (err) return err;
+  applyChange(plan, `Moved ${describe(w)} to ${fmtDay(to)}.`, { [wid]: moveEdit(w, to, localToday()) });
+  return null;
+}
+/* Moves unlogged workouts from a start date. With keepRace, anything landing on or after race day is deleted.
+   Without it, the race moves too and the plan is re-based, so these workouts don't read as individually moved. */
+function computeShift(plan, from, days, keepRace, today) {
+  const all = list(plan);
+  const newRace = keepRace ? plan.race_date : addDays(plan.race_date, days);
+  const rebase = w => (keepRace ? {} : { original_date: addDays(w.original_date || w.scheduled_date, days) });
+  const stay = [], drop = [], edits = {};
+  all.filter(w => isMovable(w) && w.type !== 'race' && w.scheduled_date >= from).forEach(w => {
+    const to = addDays(w.scheduled_date, days);
+    if (keepRace && to >= plan.race_date) { drop.push({ w, to }); edits[w.id] = { deleted: true }; return; }
+    stay.push({ w, to });
+    edits[w.id] = { ...moveEdit(w, to, today), ...rebase(w) };
+  });
+  if (!keepRace) all.filter(w => w.type === 'race').forEach(w => { edits[w.id] = { ...moveEdit(w, addDays(w.scheduled_date, days), today), ...rebase(w) }; });
+  const runs = stay.filter(x => x.w.type !== 'rest');
+  return {
+    stay, drop, edits, newRace, runs,
+    dropRuns: drop.filter(x => x.w.type !== 'rest'),
+    past: runs.filter(x => x.to < today).length,
+    crowded: runs.filter(x => x.to < from).length,
+    behind: keepRace ? 0 : all.filter(w => w.type !== 'rest' && w.type !== 'race' && !edits[w.id] && w.scheduled_date >= newRace).length
+  };
+}
+function savePlan(plan) {
+  const { id, ...body } = plan;
+  state.plans = [...state.plans.filter(p => p.id !== id), plan];
+  if (state.colRef) enqueue(() => state.colRef.doc(id).set(body));
+}
+function retirePlan(p) {
+  if (p.is_sample) {
+    state.plans = state.plans.filter(x => x.id !== p.id);
+    if (state.colRef) enqueue(() => state.colRef.doc(p.id).delete());
+  } else {
+    p.status = 'archived';
+    if (state.colRef) enqueue(() => state.colRef.doc(p.id).update({ status: 'archived' }));
+  }
+}
+
+async function connect() {
+  const fallback = () => {
+    state.memoryOnly = true; state.ready = true;
+    showStatus('Saving isn’t available in this view, so changes last only until you close the page.');
+    renderPlanViews();
+  };
+  if (!window.claude || !window.claude.use) return fallback();
+  let db = null, user = null;
+  try { [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); } catch (e) { return fallback(); }
+  const uid = user ? await user.id() : null;
+  if (!db || !uid) return fallback();
+  state.colRef = db.collection('data/users/' + uid);
+  const timer = setTimeout(() => showStatus(state.ready ? 'Your plan may be out of date until the connection returns.' : 'Your saved plan can’t be reached yet. It will load when the connection returns.'), 10000);
+  state.colRef.onSnapshot(snap => {
+    if (!snap.metadata.fromCache) { clearTimeout(timer); showStatus(''); }
+    state.plans = snap.docs.filter(d => d.id.startsWith('plan-')).map(d => ({ id: d.id, ...JSON.parse(JSON.stringify(d.data())) }));
+    if (!snap.metadata.fromCache || snap.size) state.ready = true;
+    renderPlanViews();
+  }, err => {
+    clearTimeout(timer);
+    console.error(err);
+    state.ready = true;
+    showStatus('Your plan couldn’t be loaded. Reopen the page to try again.');
+    renderPlanViews();
+  });
+}
+function showStatus(msg) { const el = $('status-note'); el.textContent = msg; el.hidden = !msg; }
+
+/* ---------- Rendering: Today ---------- */
+function stampHtml(w, st, unit) {
+  if (st === 'done') {
+    const bits = [];
+    if (w.actual_distance != null) bits.push(`${num(w.actual_distance)} ${unit}`);
+    if (w.actual_duration_min != null) bits.push(`${w.actual_duration_min} min`);
+    if (w.effort) bits.push(`effort ${w.effort} of 5`);
+    return `<div class="stamp done">✓ Done <span>${esc(bits.join(' · '))}</span></div>`;
+  }
+  if (st === 'skipped') return `<div class="stamp skipped">Skipped ${w.log_notes ? `<span>${esc(w.log_notes)}</span>` : ''}</div>`;
+  return '';
+}
+function logDetail(w) {
+  const parts = [];
+  if (w.status === 'done' && w.log_notes) parts.push(`<p class="notes">${esc(w.log_notes)}</p>`);
+  if (w.smashrun_url && /^https:\/\//i.test(w.smashrun_url)) parts.push(`<p class="small"><a href="${esc(w.smashrun_url)}" target="_blank" rel="noopener">Open in Smashrun</a></p>`);
+  return parts.join('');
+}
+function bibHtml(w, plan, today) {
+  const st = statusOf(w, today);
+  let big;
+  if (w.planned_distance != null) big = `<div class="numeral">${num(w.planned_distance)}<small>${esc(plan.unit === 'km' ? 'kilometers' : w.planned_distance === 1 ? 'mile' : 'miles')}</small></div>`;
+  else if (w.planned_duration_min != null) big = `<div class="numeral">${w.planned_duration_min}<small>minutes</small></div>`;
+  else if (w.plan_week == null && w.actual_distance != null) big = `<div class="numeral">${num(w.actual_distance)}<small>${esc(plan.unit === 'km' ? 'kilometers' : 'miles')}</small></div>`;
+  else big = `<div class="numeral word">${esc(TYPE_LABEL[w.type])}</div>`;
+  const where = w.plan_week != null ? `Week ${w.plan_week}` : 'Unplanned';
+  const actions = (st === 'planned' || st === 'missed' || st === 'excluded')
+    ? `<div class="actions"><button class="btn primary big" data-action="quick-done" data-id="${w.id}">✓ Done</button><button class="btn big" data-action="open-log" data-id="${w.id}">Add details</button></div>`
+    : `<div class="actions"><button class="btn" data-action="open-log" data-id="${w.id}">Edit log</button></div>`;
+  return `<article class="bib t-${w.type}"><span class="pins"></span>
+    <div class="band"><span class="kind">${esc(TYPE_LABEL[w.type])}</span><span class="where">${where}</span></div>
+    <div class="bib-body">${big}
+      ${w.target ? `<p class="target">${esc(w.target)}</p>` : ''}
+      ${w.notes ? `<p class="notes">${esc(w.notes)}</p>` : ''}
+      ${isMoved(w) ? `<p class="small muted">Moved from ${esc(fmtDay(w.original_date))}</p>` : ''}
+      ${stampHtml(w, st, plan.unit)}${logDetail(w)}
+      ${actions}
+    </div></article>`;
+}
+function restBib(today, next, plan) {
+  return `<article class="bib t-rest"><span class="pins"></span>
+    <div class="band"><span class="kind">Rest day</span><span class="where">${esc(fmt(today, { weekday: 'long' }))}</span></div>
+    <div class="bib-body"><div class="numeral word">Rest</div>
+    <p class="notes">${next ? `Next up: ${esc(TYPE_LABEL[next.type].toLowerCase())}${sizeText(next, plan.unit) ? `, ${esc(sizeText(next, plan.unit))}` : ''} on ${esc(fmtDay(next.scheduled_date))}.` : 'No more workouts are scheduled.'}</p></div></article>`;
+}
+function renderToday() {
+  const el = $('v-today');
+  const plan = activePlan();
+  if (!state.ready) { el.innerHTML = '<p class="muted">Loading your plan…</p>'; return; }
+  if (!plan) {
+    el.innerHTML = `<div class="empty"><h1>Import a plan to get started</h1>
+      <p>Mile Marker will date every workout from your race day. Then you can open this page each morning to see the day’s run, check it off and record what you actually did.</p>
+      <div class="actions"><a class="btn primary" href="#import">Import a plan</a><button class="btn" data-action="try-sample">Try the example plan</button></div></div>`;
+    return;
+  }
+  const today = localToday(), all = list(plan);
+  const todays = all.filter(w => w.scheduled_date === today);
+  const live = todays.filter(w => w.type !== 'rest');
+  const upcoming = all.filter(w => w.scheduled_date > today && w.type !== 'rest');
+  const next = upcoming[0] || null;
+  const toRace = daysBetween(today, plan.race_date);
+  const first = all[0] ? all[0].scheduled_date : plan.race_date;
+  const countdown = toRace > 0 ? `${plural(toRace, 'day')} to race day, ${fmtDay(plan.race_date)}` : toRace === 0 ? 'Race day' : `Raced ${fmtDay(plan.race_date)}`;
+
+  let main;
+  if (today < first) {
+    main = `<div class="notice">Your plan starts ${esc(fmtDay(first))}, in ${plural(daysBetween(today, first), 'day')}.</div>${next ? bibHtml(next, plan, today) : ''}`;
+  } else if (live.length) {
+    main = live.map(w => bibHtml(w, plan, today)).join('');
+  } else if (today > plan.race_date && !next) {
+    main = `<div class="empty"><h1>Plan complete</h1><p>Every scheduled day of ${esc(plan.name)} has passed. Import your next plan when you’re ready.</p><div class="actions"><a class="btn primary" href="#import">Import a plan</a></div></div>`;
+  } else {
+    main = restBib(today, next, plan);
+  }
+
+  const wk = weekTotals(all, monday(today));
+  const pct = wk.planned ? Math.min(100, wk.actual / wk.planned * 100) : 0;
+  const missed = all.filter(w => statusOf(w, today) === 'missed' && daysBetween(w.scheduled_date, today) <= 7).reverse().slice(0, 3);
+  const nextShown = today < first ? upcoming[1] : next;
+
+  el.innerHTML = `
+    ${plan.is_sample ? `<div class="notice"><span><strong>This is an example plan.</strong> Try it out, then <a href="#import">import your own</a> to replace it.</span></div>` : ''}
+    <div class="today-head"><h1>${esc(fmt(today, { weekday: 'long', month: 'long', day: 'numeric' }))}</h1><p class="muted">${esc(plan.name)} · ${esc(countdown)}</p></div>
+    <div class="today-grid">
+      <div class="bibs">${main}</div>
+      <aside class="side">
+        <section><span class="label">This week${wk.planWeek ? ` · plan week ${esc(wk.planWeek)}` : ''}</span>
+          <div class="miles">${num(wk.actual)} <small>of ${num(wk.planned)} ${esc(plan.unit)} run</small></div>
+          <div class="track" role="img" aria-label="${Math.round(pct)}% of this week's planned distance"><i style="width:${pct}%"></i></div></section>
+        ${missed.length ? `<section><span class="label">Not logged yet</span><div>${missed.map(w => `<button class="row-btn" data-action="open-log" data-id="${w.id}"><span><strong>${esc(TYPE_LABEL[w.type])}</strong>${sizeText(w, plan.unit) ? `, ${esc(sizeText(w, plan.unit))}` : ''}<br><span class="muted small">${esc(fmtDay(w.scheduled_date))}</span></span><span class="go">Log</span></button>`).join('')}</div></section>` : ''}
+        ${nextShown ? `<section><span class="label">Next up</span><div><button class="row-btn" data-action="open-log" data-id="${nextShown.id}"><span><strong>${esc(TYPE_LABEL[nextShown.type])}</strong>${sizeText(nextShown, plan.unit) ? `, ${esc(sizeText(nextShown, plan.unit))}` : ''}${nextShown.target ? `<br><span class="muted small">${esc(nextShown.target)}</span>` : ''}</span><span class="muted small" style="white-space:nowrap">${esc(fmtDay(nextShown.scheduled_date))}</span></button></div></section>` : ''}
+        <section><div><button class="btn" data-action="add-run" data-date="${today}">Add an unplanned run</button></div></section>
+      </aside>
+    </div>`;
+}
+
+/* ---------- Rendering: Calendar ---------- */
+const wide = window.matchMedia('(min-width: 760px)');
+function chipHtml(w, plan, today, drag) {
+  const st = statusOf(w, today);
+  const moved = isMoved(w);
+  const movedAria = moved ? `, moved from ${fmtDay(w.original_date)}` : '';
+  const movedMark = moved ? ` <span class="moved" title="Moved from ${esc(fmtDay(w.original_date))}">↷</span>` : '';
+  const mark = { done: '✓', skipped: '–', missed: '!' }[st] || '';
+  const size = st === 'done' && w.actual_distance != null ? `${num(w.actual_distance)} ${plan.unit}` : sizeText(w, plan.unit);
+  const statusWord = { done: 'done', skipped: 'skipped', missed: 'not logged', excluded: 'left out of stats' }[st] || 'planned';
+  const inner = `<span class="mk">${mark}</span><span><b>${esc(SHORT_LABEL[w.type])}</b>${size ? ` ${esc(size)}` : ''}${movedMark}</span>`;
+  const label = `${esc(TYPE_LABEL[w.type])} ${esc(size)}, ${statusWord}${esc(movedAria)}`;
+  /* Some browsers won't drag a <button>, so the desktop chip is a div with button behavior. */
+  if (drag) return `<div class="chip t-${w.type} ${st}" role="button" tabindex="0" data-action="open-log" data-id="${w.id}" ${w.type !== 'race' ? 'draggable="true"' : ''} aria-label="${label}">${inner}</div>`;
+  return `<button class="chip t-${w.type} ${st}" data-action="open-log" data-id="${w.id}" aria-label="${label}">${inner}</button>`;
+}
+function dayContent(items, plan, today, drag) {
+  const runs = items.filter(w => w.type !== 'rest');
+  if (!runs.length) return '';
+  return runs.map(w => chipHtml(w, plan, today, drag)).join('');
+}
+function undoBar(plan) {
+  return plan.last_change ? `<div class="notice undo-bar"><span>Last change: ${esc(plan.last_change.label)}</span><button class="link" data-action="undo-last">Undo</button></div>` : '';
+}
+const scheduleTools = `<button class="btn" data-action="tool-shift">Shift schedule</button>`;
+function renderMonth(plan, all, today) {
+  const [y, m] = state.calMonth.split('-').map(Number);
+  const firstDay = `${y}-${pad(m)}-01`;
+  const lastDay = fromUtc(Date.UTC(y, m, 0));
+  let cells = DAYS.map(d => `<div class="dow label">${d}</div>`).join('') + '<div class="dow label">Week</div>';
+  for (let mon = monday(firstDay); mon <= lastDay; mon = addDays(mon, 7)) {
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(mon, i), items = all.filter(w => w.scheduled_date === d);
+      const cls = ['day', i === 0 ? 'first' : '', d < firstDay || d > lastDay ? 'off' : '', d === today ? 'is-today' : '', d === plan.race_date ? 'is-race' : ''].join(' ');
+      cells += `<div class="${cls}" data-date="${d}"><div class="day-top"><span class="num">${Number(d.slice(8))}</span><button class="add" data-action="add-run" data-date="${d}" aria-label="Add a run on ${esc(fmtDay(d))}" title="Add a run">+</button></div>${dayContent(items, plan, today, true)}</div>`;
+    }
+    const t = weekTotals(all, mon);
+    cells += `<div class="wk">${t.planWeek ? `<span class="label">Wk ${esc(t.planWeek)}</span>` : ''}${t.planned || t.actual ? `<strong>${num(t.actual)} / ${num(t.planned)}</strong><span class="muted">${esc(plan.unit)} run / planned</span>` : ''}</div>`;
+  }
+  return `<div class="month">${cells}</div>
+    <div class="legend"><span>✓ done</span><span>– skipped</span><span>! not logged</span><span>↷ moved</span><span>Outlined day: race</span><span>Drag a workout to move it</span></div>`;
+}
+function renderAgenda(plan, all, today) {
+  if (!all.length) return '<p class="muted">This plan has no workouts.</p>';
+  const start = monday(all[0].scheduled_date);
+  const end = monday(all.reduce((a, w) => (w.scheduled_date > a ? w.scheduled_date : a), plan.race_date));
+  let html = '';
+  const currentMon = monday(today);
+  for (let mon = start; mon <= end; mon = addDays(mon, 7)) {
+    const t = weekTotals(all, mon);
+    const pct = t.planned ? Math.min(100, t.actual / t.planned * 100) : 0;
+    let days = '';
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(mon, i), items = all.filter(w => w.scheduled_date === d);
+      const content = dayContent(items, plan, today);
+      days += `<div class="a-day ${d === today ? 'is-today' : ''} ${d === plan.race_date ? 'is-race' : ''}"><div class="d">${esc(DAYS[i])} ${Number(d.slice(8))}</div><div class="list">${content || '<span class="rest-word">Rest</span>'}</div></div>`;
+    }
+    html += `<section class="a-week" ${mon === currentMon ? 'data-current="1"' : ''}>
+      <div class="a-head"><div><strong>${t.planWeek ? `Week ${esc(t.planWeek)}` : 'Off plan'}</strong><span class="muted small">${esc(fmtShort(mon))} to ${esc(fmtShort(addDays(mon, 6)))}</span></div>
+      <div><span class="small">${num(t.actual)} of ${num(t.planned)} ${esc(plan.unit)}</span></div><div class="track"><i style="width:${pct}%"></i></div></div>${days}</section>`;
+  }
+  return `<div class="agenda">${html}</div>
+    <div class="legend"><span>✓ done</span><span>– skipped</span><span>! not logged</span><span>↷ moved</span></div>`;
+}
+function defaultMonth(plan, all, today) {
+  const first = all[0] ? all[0].scheduled_date : plan.race_date;
+  const d = today < first ? first : today > plan.race_date ? plan.race_date : today;
+  return d.slice(0, 7);
+}
+function renderCalendar() {
+  const el = $('v-calendar');
+  const plan = activePlan();
+  if (!plan) {
+    el.innerHTML = state.ready ? `<div class="empty"><h1>No plan on the calendar yet</h1><p>Import a plan and its workouts will appear here, dated from your race day.</p><div class="actions"><a class="btn primary" href="#import">Import a plan</a></div></div>` : '<p class="muted">Loading your plan…</p>';
+    return;
+  }
+  const today = localToday(), all = list(plan);
+  if (wide.matches) {
+    if (!state.calMonth) state.calMonth = defaultMonth(plan, all, today);
+    const [y, m] = state.calMonth.split('-').map(Number);
+    el.innerHTML = `${undoBar(plan)}<div class="cal-head"><h1>${esc(fmt(`${y}-${pad(m)}-01`, { month: 'long', year: 'numeric' }))}</h1>
+      <div class="cal-tools">${scheduleTools}<button class="btn icon-btn" data-action="month" data-delta="-1" aria-label="Previous month">‹</button><button class="btn" data-action="month-today">This month</button><button class="btn icon-btn" data-action="month" data-delta="1" aria-label="Next month">›</button></div></div>
+      ${renderMonth(plan, all, today)}`;
+  } else {
+    el.innerHTML = `${undoBar(plan)}<div class="cal-head"><h1>${esc(plan.name)}</h1><div class="cal-tools"><button class="btn" data-action="add-run" data-date="${today}">Add a run</button>${scheduleTools}</div></div>${renderAgenda(plan, all, today)}`;
+  }
+}
+function scrollToCurrentWeek() {
+  if (wide.matches) return;
+  const cur = document.querySelector('.a-week[data-current]');
+  if (cur) cur.scrollIntoView({ block: 'start' });
+}
+
+/* ---------- Progress: figures ---------- */
+function weeklySeries(plan, today) {
+  const all = list(plan);
+  if (!all.length) return [];
+  const dates = all.map(w => w.scheduled_date).concat(plan.race_date).sort();
+  const start = monday(dates[0]), end = monday(dates[dates.length - 1]), thisWeek = monday(today);
+  const out = [];
+  let cumP = 0, cumA = 0;
+  for (let mon = start; mon <= end; mon = addDays(mon, 7)) {
+    const t = weekTotals(all, mon), future = mon > thisWeek;
+    cumP += t.planned; cumA += t.actual;
+    const longs = t.workouts.filter(w => w.type === 'long');
+    const pLongs = longs.filter(w => !w.excluded && w.planned_distance != null).map(w => w.planned_distance);
+    const aLongs = longs.filter(w => w.status === 'done' && w.actual_distance != null).map(w => w.actual_distance);
+    out.push({
+      mon, planWeek: t.planWeek, future, current: mon === thisWeek, planned: t.planned, actual: future ? null : t.actual,
+      cumPlanned: cumP, cumActual: future ? null : cumA,
+      longPlanned: pLongs.length ? Math.max(...pLongs) : null, longActual: aLongs.length ? Math.max(...aLongs) : null
+    });
+  }
+  return out;
+}
+function summarize(plan, today) {
+  const scheduled = list(plan).filter(w => w.type !== 'rest' && w.plan_week != null && !w.excluded);
+  const count = st => scheduled.filter(w => statusOf(w, today) === st).length;
+  const done = count('done'), skipped = count('skipped'), missed = count('missed'), upcoming = count('planned');
+  const settled = done + skipped + missed;
+  const all = list(plan);
+  const dueNow = w => w.scheduled_date < today || (w.scheduled_date === today && w.status !== 'planned');
+  return {
+    done, skipped, missed, upcoming, rate: settled ? done / settled : null,
+    actualTotal: all.reduce((s, w) => s + actualDist(w), 0),
+    plannedDue: all.filter(dueNow).reduce((s, w) => s + plannedDist(w), 0),
+    plannedTotal: all.reduce((s, w) => s + plannedDist(w), 0)
+  };
+}
+
+/* ---------- Progress: charts, drawn to scale in real pixels ---------- */
+function niceScale(max) {
+  if (!(max > 0)) return { top: 10, ticks: [0, 5, 10] };
+  const rough = max / 4, mag = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= rough);
+  const top = Math.ceil(max / step) * step, ticks = [];
+  for (let v = 0; v <= top + step / 2; v += step) ticks.push(Math.round(v * 100) / 100);
+  return { top, ticks };
+}
+function weekWord(r) { return r.planWeek ? `Week ${r.planWeek}` : 'Off plan'; }
+function drawChart(host, { rows, kind, series, unit, marks, height = 220 }) {
+  const width = Math.max(260, host.clientWidth || 600);
+  const m = { l: 34, r: 8, t: 20, b: 24 };
+  const pw = width - m.l - m.r, ph = height - m.t - m.b;
+  const n = rows.length, band = pw / n;
+  const vals = series.flatMap(s => rows.map(r => r[s.key])).filter(v => v != null);
+  const { top, ticks } = niceScale(Math.max(0, ...vals));
+  const Y = v => m.t + ph - (v / top) * ph;
+  const X = i => m.l + band * (i + .5);
+  const labelEvery = Math.max(1, Math.ceil(28 / band));
+  const cur = rows.findIndex(r => r.current);
+  let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${esc(host.dataset.alt || '')}">`;
+  if (cur >= 0) svg += `<rect x="${m.l + band * cur}" y="${m.t}" width="${band}" height="${ph}" fill="var(--sunk)"/>`;
+  ticks.forEach(t => {
+    svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${num(t)}</text>`;
+  });
+  rows.forEach((r, i) => {
+    if (i % labelEvery === 0) svg += `<text x="${X(i)}" y="${height - 6}" text-anchor="middle">${esc(r.planWeek ?? '')}</text>`;
+  });
+  if (kind === 'bars') {
+    const group = Math.min(band * .76, 40), w = Math.max(2, (group - 2) / 2);
+    const bar = (x, v, fill) => {
+      if (!(v > 0)) return '';
+      const y = Y(v), h = m.t + ph - y, rad = Math.min(3, w / 2, h);
+      return `<path d="M${x} ${m.t + ph}V${y + rad}Q${x} ${y} ${x + rad} ${y}H${x + w - rad}Q${x + w} ${y} ${x + w} ${y + rad}V${m.t + ph}Z" fill="${fill}"/>`;
+    };
+    rows.forEach((r, i) => {
+      const x0 = X(i) - w - 1;
+      svg += bar(x0, r[series[0].key], `var(${series[0].color})`) + bar(x0 + w + 2, r[series[1].key], `var(${series[1].color})`);
+    });
+  } else {
+    series.forEach(s => {
+      let d = '', pen = false;
+      rows.forEach((r, i) => {
+        const v = r[s.key];
+        if (v == null) { if (!s.bridge) pen = false; return; }
+        d += `${pen ? 'L' : 'M'}${X(i)} ${Y(v)}`; pen = true;
+      });
+      svg += `<path d="${d}" fill="none" stroke="var(${s.color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="5 4"' : ''}/>`;
+      if (s.dots) rows.forEach((r, i) => {
+        if (r[s.key] != null) svg += `<circle cx="${X(i)}" cy="${Y(r[s.key])}" r="4" fill="var(${s.color})" stroke="var(--bg)" stroke-width="2"/>`;
+      });
+    });
+    (marks || []).forEach(k => { svg += k({ rows, X, Y, width, m }); });
+  }
+  svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
+  host.innerHTML = svg;
+  const tip = host.querySelector('.tip'), cross = host.querySelector('.cross');
+  const fmtV = v => (v == null ? 'none' : `${num(v)} ${unit}`);
+  const show = e => {
+    const box = host.getBoundingClientRect(), px = e.clientX - box.left;
+    const i = Math.floor((px - m.l) / band);
+    if (i < 0 || i >= n) return hide();
+    const r = rows[i];
+    tip.innerHTML = `<b>${esc(weekWord(r))}, ${esc(fmtShort(r.mon))}</b>${series.map(s => `${esc(s.name)}: ${esc(r[s.key] == null && r.future && s.key !== series[0].key ? 'upcoming' : fmtV(r[s.key]))}`).join('<br>')}`;
+    tip.hidden = false;
+    const tw = tip.offsetWidth, cx = X(i);
+    tip.style.left = `${Math.max(0, Math.min(width - tw, cx > width / 2 ? cx - tw - 10 : cx + 10))}px`;
+    tip.style.top = '14px';
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
+  };
+  const hide = () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); };
+  host.onpointermove = show; host.onpointerdown = show; host.onpointerleave = hide;
+}
+function endLabels(plannedKey, actualKey, unit) {
+  return ({ rows, X, Y, width, m }) => {
+    let out = '';
+    const lastOf = key => { for (let i = rows.length - 1; i >= 0; i--) if (rows[i][key] != null) return i; return -1; };
+    const lp = lastOf(plannedKey), la = lastOf(actualKey);
+    if (lp >= 0) out += `<text class="value" x="${X(lp)}" y="${Math.max(m.t - 6, Y(rows[lp][plannedKey]) - 9)}" text-anchor="end">${num(rows[lp][plannedKey])} ${esc(unit)} planned</text>`;
+    if (la >= 0 && rows[la][actualKey] > 0) {
+      const x = X(la), anchor = x > width * .7 ? 'end' : 'start', dx = anchor === 'end' ? -8 : 8;
+      out += `<text class="value" x="${x + dx}" y="${Y(rows[la][actualKey]) + 16}" text-anchor="${anchor}">${num(rows[la][actualKey])} ${esc(unit)} run</text>`;
+    }
+    return out;
+  };
+}
+
+/* ---------- Progress: page ---------- */
+const progressPlan = () => state.plans.find(p => p.id === state.progressId) || activePlan() || [...state.plans].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+function renderProgress() {
+  const el = $('v-progress');
+  if (el.hidden) return;
+  const plan = progressPlan();
+  if (!plan) {
+    el.innerHTML = state.ready ? `<div class="empty"><h1>No progress to show yet</h1><p>Import a plan and log a few runs. Your weekly distance, total distance, long runs and consistency will appear here.</p><div class="actions"><a class="btn primary" href="#import">Import a plan</a></div></div>${dataSection()}` : '<p class="muted">Loading your plan…</p>';
+    return;
+  }
+  const today = localToday(), rows = weeklySeries(plan, today), s = summarize(plan, today), unit = plan.unit;
+  const sorted = [...state.plans].sort((a, b) => (a.status === 'active' ? -1 : 0) - (b.status === 'active' ? -1 : 0) || String(b.created_at).localeCompare(String(a.created_at)));
+  const gap = s.actualTotal - s.plannedDue;
+  const gapText = Math.abs(gap) < .05 ? 'On plan through today.' : `${num(Math.abs(gap))} ${unit} ${gap < 0 ? 'behind' : 'ahead of'} plan through today.`;
+  const longDone = rows.map(r => r.longActual).filter(v => v != null), longPlan = rows.map(r => r.longPlanned).filter(v => v != null);
+  const longText = `${longDone.length ? `Longest so far: ${num(Math.max(...longDone))} ${unit}.` : 'No long runs logged yet.'}${longPlan.length ? ` The plan peaks at ${num(Math.max(...longPlan))} ${unit}.` : ''}`;
+  const thisWeek = rows.find(r => r.current);
+  const weekText = thisWeek ? `This week: ${num(thisWeek.actual)} of ${num(thisWeek.planned)} ${unit}.` : `${num(s.actualTotal)} of ${num(s.plannedTotal)} ${unit} in total.`;
+  const totalForParts = s.done + s.skipped + s.missed + s.upcoming || 1;
+  const part = (cls, v) => (v ? `<i class="${cls}" style="flex:${v / totalForParts * 100} 1 0"></i>` : '');
+  el.innerHTML = `
+    <div class="progress-head"><h1>Progress</h1>
+      ${state.plans.length > 1 ? `<label class="field" style="grid-auto-flow:column;align-items:center;gap:8px"><span class="small">Plan</span><select id="progress-plan">${sorted.map(p => `<option value="${esc(p.id)}" ${p.id === plan.id ? 'selected' : ''}>${esc(p.name)}${p.status === 'active' ? '' : ' (archived)'}</option>`).join('')}</select></label>` : `<p class="muted">${esc(plan.name)}</p>`}
+    </div>
+    <section>
+      <div class="stats">
+        <div class="stat hero"><span class="label">Completion</span><strong>${s.rate == null ? '–' : `${Math.round(s.rate * 100)}%`}</strong><span class="muted small">of workouts so far</span></div>
+        <div class="stat"><span class="label">✓ Done</span><strong>${s.done}</strong></div>
+        <div class="stat"><span class="label">– Skipped</span><strong>${s.skipped}</strong></div>
+        <div class="stat"><span class="label">! Not logged</span><strong>${s.missed}</strong></div>
+        <div class="stat"><span class="label">Upcoming</span><strong>${s.upcoming}</strong></div>
+      </div>
+      <div class="parts" role="img" aria-label="${s.done} done, ${s.skipped} skipped, ${s.missed} not logged, ${s.upcoming} upcoming">${part('p-done', s.done)}${part('p-skipped', s.skipped)}${part('p-missed', s.missed)}${part('p-upcoming', s.upcoming)}</div>
+    </section>
+    <div class="charts">
+      <section class="chart-card full"><h2>Weekly distance</h2><p class="muted">${esc(weekText)}</p>
+        <div class="chart-key"><span style="--k:var(--c-plan)"><i class="bar"></i>Planned</span><span style="--k:var(--c-run)"><i class="bar"></i>Run</span><span>Shaded: this week. Axis: plan week.</span></div>
+        <div class="chart" id="chart-weekly" data-alt="Planned and actual ${esc(unit)} for each week"></div></section>
+      <section class="chart-card"><h2>Total distance</h2><p class="muted">${esc(gapText)}</p>
+        <div class="chart-key"><span style="--k:var(--c-plan)"><i class="dash"></i>Planned</span><span style="--k:var(--c-run)"><i></i>Run</span></div>
+        <div class="chart" id="chart-total" data-alt="Cumulative planned and actual ${esc(unit)}"></div></section>
+      <section class="chart-card"><h2>Long runs</h2><p class="muted">${esc(longText)}</p>
+        <div class="chart-key"><span style="--k:var(--c-plan)"><i class="dash"></i>Planned</span><span style="--k:var(--c-run)"><i></i>Run</span></div>
+        <div class="chart" id="chart-long" data-alt="Planned and actual long run ${esc(unit)} for each week"></div></section>
+    </div>
+    <details class="numbers"><summary>Show the numbers</summary>
+      <div class="scroll" tabindex="0" aria-label="Weekly numbers"><table><thead><tr><th>Wk</th><th class="nw">Starts</th><th>Planned</th><th>Run</th><th class="nw">Total planned</th><th class="nw">Total run</th><th class="nw">Long planned</th><th class="nw">Long run</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${esc(r.planWeek ?? '')}</td><td class="nw">${esc(fmtShort(r.mon))}</td><td>${num(r.planned)}</td><td>${r.actual == null ? '' : num(r.actual)}</td><td>${num(r.cumPlanned)}</td><td>${r.cumActual == null ? '' : num(r.cumActual)}</td><td>${r.longPlanned == null ? '' : num(r.longPlanned)}</td><td>${r.longActual == null ? '' : num(r.longActual)}</td></tr>`).join('')}
+      </tbody></table></div></details>
+    ${dataSection(plan)}`;
+  if (!rows.length) return;
+  const P = { name: 'Planned', color: '--c-plan' }, R = { name: 'Run', color: '--c-run' };
+  drawChart($('chart-weekly'), { rows, kind: 'bars', unit, series: [{ ...P, key: 'planned' }, { ...R, key: 'actual' }] });
+  drawChart($('chart-total'), { rows, kind: 'lines', unit, series: [{ ...P, key: 'cumPlanned', dash: true }, { ...R, key: 'cumActual' }], marks: [endLabels('cumPlanned', 'cumActual', unit)] });
+  drawChart($('chart-long'), { rows, kind: 'lines', unit, series: [{ ...P, key: 'longPlanned', dash: true, bridge: true }, { ...R, key: 'longActual', dots: true, bridge: true }] });
+}
+let resizeTimer;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderProgress, 150); });
+
+/* ---------- Plans and backups ---------- */
+function dataSection(plan) {
+  const rs = state.restore;
+  const sorted = [...state.plans].sort((a, b) => (a.status === 'active' ? -1 : 0) - (b.status === 'active' ? -1 : 0) || String(b.created_at).localeCompare(String(a.created_at)));
+  const logged = p => list(p).filter(w => w.status === 'done' && w.type !== 'rest').length;
+  return `<section class="data-section"><h2>Plans and backups</h2>
+    ${sorted.length ? `<div>${sorted.map(p => `<div class="plan-row"><div><strong>${esc(p.name)}</strong>${p.status === 'active' ? '<span class="tag">Active</span>' : '<span class="tag">Archived</span>'}<br><span class="muted small">Race ${esc(fmtDay(p.race_date))}, ${fmt(p.race_date, { year: 'numeric' })} · ${plural(logged(p), 'run')} logged</span></div>
+      <div class="actions">${p.id !== (plan && plan.id) ? `<button class="btn" data-action="progress-plan" data-id="${esc(p.id)}">View progress</button>` : ''}${p.status !== 'active' ? `<button class="btn" data-action="activate-plan" data-id="${esc(p.id)}">Make active</button>` : ''}</div></div>`).join('')}</div>` : ''}
+    <p class="small muted">The backup holds every plan and log. Keep a copy somewhere safe. The CSV holds one plan and opens in a spreadsheet. Importing it again starts a fresh schedule without your logs.</p>
+    <div class="actions">
+      <button class="btn" data-action="export-json" ${state.plans.length ? '' : 'disabled'}>Download backup (JSON)</button>
+      ${plan ? `<button class="btn" data-action="export-csv">Download this plan (CSV)</button>` : ''}
+      <label class="btn" for="restore-file">Restore from backup</label>
+      <input id="restore-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    ${rs ? `<div class="notice" style="display:grid;gap:8px">
+      ${rs.error ? `<span>${esc(rs.error)}</span><div><button class="link" data-action="restore-cancel">Dismiss</button></div>` : `<strong>Restore ${plural(rs.plans.length, 'plan')} with ${plural(rs.logged, 'logged run')}?</strong>
+      <span class="small">${rs.exportedAt ? `Backup from ${esc(new Date(rs.exportedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}. ` : ''}${rs.overwrites.length ? `This overwrites ${esc(rs.overwrites.join(', '))}, including any logs added since the backup. ` : ''}${rs.archives.length ? `${esc(rs.archives.join(', '))} will stay saved as archived. ` : ''}You can't undo a restore.</span>
+      <div class="actions"><button class="btn primary" data-action="restore-confirm">Restore backup</button><button class="btn" data-action="restore-cancel">Cancel</button></div>`}
+    </div>` : ''}
+  </section>`;
+}
+const csvCell = v => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+function planToCsv(plan) {
+  const cols = ['week', 'day', 'type', 'distance', 'duration_min', 'target', 'notes', 'scheduled_date', 'status', 'actual_distance', 'actual_duration_min', 'effort', 'log_notes', 'smashrun_url'];
+  const rows = list(plan).map(w => [w.plan_week, w.plan_day, w.type, w.planned_distance, w.planned_duration_min, w.target, w.notes, w.scheduled_date, w.status, w.actual_distance, w.actual_duration_min, w.effort, w.log_notes, w.smashrun_url].map(csvCell).join(','));
+  return [cols.join(','), ...rows].join('\n');
+}
+function backupJson() {
+  return JSON.stringify({ app: 'mile-marker', version: 1, exported_at: new Date().toISOString(), plans: state.plans }, null, 2);
+}
+const isIso = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(toUtc(v)) && fromUtc(toUtc(v)) === v;
+function cleanWorkout(w) {
+  if (!w || typeof w !== 'object' || !isIso(w.scheduled_date) || !TYPES.includes(w.type)) return null;
+  const n = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  const str = v => (typeof v === 'string' ? v : '');
+  const clean = {
+    plan_week: Number.isInteger(w.plan_week) && w.plan_week >= 1 ? w.plan_week : null,
+    plan_day: DAYS.includes(w.plan_day) ? w.plan_day : null, sort_order: n(w.sort_order),
+    original_date: isIso(w.original_date) ? w.original_date : w.scheduled_date, scheduled_date: w.scheduled_date, type: w.type,
+    planned_distance: n(w.planned_distance), planned_duration_min: n(w.planned_duration_min), target: str(w.target), notes: str(w.notes),
+    status: ['planned', 'done', 'skipped'].includes(w.status) ? w.status : 'planned', excluded: w.excluded === true,
+    actual_distance: n(w.actual_distance), actual_duration_min: n(w.actual_duration_min),
+    effort: [1, 2, 3, 4, 5].includes(w.effort) ? w.effort : null, log_notes: str(w.log_notes), smashrun_url: str(w.smashrun_url)
+  };
+  if (w.deleted === true) clean.deleted = true;
+  return clean;
+}
+function parseBackup(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { return { error: 'That file isn’t valid JSON, so nothing was restored.' }; }
+  if (!data || data.app !== 'mile-marker' || !Array.isArray(data.plans) || !data.plans.length) return { error: 'That file isn’t a Mile Marker backup, so nothing was restored.' };
+  const plans = [];
+  for (const p of data.plans) {
+    const bad = `A plan in this backup is damaged${p && typeof p.name === 'string' ? ` (${p.name})` : ''}, so nothing was restored.`;
+    if (!p || typeof p.id !== 'string' || !/^plan-[A-Za-z0-9_-]{1,80}$/.test(p.id) || typeof p.name !== 'string' || !p.name.trim() || !isIso(p.race_date) || !['mi', 'km'].includes(p.unit) || !p.workouts || typeof p.workouts !== 'object' || Array.isArray(p.workouts)) return { error: bad };
+    const workouts = {};
+    for (const [id, w] of Object.entries(p.workouts)) {
+      const clean = /^[A-Za-z0-9_-]{1,80}$/.test(id) ? cleanWorkout(w) : null;
+      if (!clean) return { error: bad };
+      workouts[id] = clean;
+    }
+    const plan = { id: p.id, name: p.name.trim(), race_date: p.race_date, unit: p.unit, status: p.status === 'active' ? 'active' : 'archived', created_at: typeof p.created_at === 'string' ? p.created_at : new Date().toISOString(), workouts };
+    if (p.is_sample === true) plan.is_sample = true;
+    plans.push(plan);
+  }
+  const actives = plans.filter(p => p.status === 'active').sort((a, b) => b.created_at.localeCompare(a.created_at));
+  actives.slice(1).forEach(p => { p.status = 'archived'; });
+  const ids = new Set(plans.map(p => p.id));
+  return {
+    plans, exportedAt: typeof data.exported_at === 'string' && !Number.isNaN(Date.parse(data.exported_at)) ? data.exported_at : null,
+    logged: plans.reduce((s, p) => s + list(p).filter(w => w.status === 'done' && w.type !== 'rest').length, 0),
+    overwrites: state.plans.filter(p => ids.has(p.id)).map(p => p.name),
+    archives: actives.length ? state.plans.filter(p => !ids.has(p.id) && p.status === 'active').map(p => p.name) : []
+  };
+}
+function confirmRestore() {
+  const rs = state.restore;
+  if (!rs || !rs.plans) return;
+  const ids = new Set(rs.plans.map(p => p.id)), hasActive = rs.plans.some(p => p.status === 'active');
+  if (hasActive) state.plans.filter(p => !ids.has(p.id) && p.status === 'active').forEach(p => commitPlan(p, { status: 'archived' }));
+  rs.plans.forEach(savePlan);
+  state.restore = null;
+  state.progressId = null;
+  state.calMonth = null;
+  renderPlanViews();
+  toast(`Restored ${plural(rs.plans.length, 'plan')}.`);
+}
+function activatePlan(id) {
+  const next = state.plans.find(p => p.id === id);
+  if (!next) return;
+  state.plans.filter(p => p.status === 'active' && p.id !== id).forEach(p => commitPlan(p, { status: 'archived' }));
+  commitPlan(next, { status: 'active' });
+  state.progressId = id;
+  state.calMonth = null;
+  renderPlanViews();
+  toast(`${next.name} is now your active plan.`);
+}
+async function saveFile(filename, data) {
+  let dl = null;
+  try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+  if (!dl) return toast('Downloads aren’t available in this view.');
+  try { await dl.save({ filename, data }); toast('File saved.'); }
+  catch (e) {
+    if (e && e.code === 'declined') return;
+    toast(e && e.code === 'rate_limited' ? 'A save prompt is already open.' : 'That file couldn’t be saved. Try again.');
+  }
+}
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plan';
+
+/* ---------- Rendering: Import preview ---------- */
+function readImportForm() {
+  return { csv: $('csv').value, name: $('plan-name').value.trim(), race: $('race-date').value, unit: $('unit').value };
+}
+let excludeChoice = true;
+function renderPreview() {
+  const { csv, name, race, unit } = readImportForm();
+  const box = $('preview'), btn = $('confirm-import');
+  state.imported = null;
+  btn.disabled = true;
+  if (!csv.trim()) { box.innerHTML = '<p class="muted">Your dated schedule appears here once you add a CSV and a race date.</p>'; return; }
+  const { errors, warnings, rows } = validateCsv(csv);
+  if (errors.length) {
+    const shown = errors.slice(0, 12);
+    box.innerHTML = `<p><strong>Fix ${plural(errors.length, 'problem')} in the CSV, then the preview will appear.</strong> Nothing has been saved.</p>
+      <ul class="issues err">${shown.map(e => `<li>${e.line ? `Row ${e.line}: ` : ''}<span>${esc(e.msg)}</span></li>`).join('')}${errors.length > shown.length ? `<li><span>And ${errors.length - shown.length} more.</span></li>` : ''}</ul>`;
+    return;
+  }
+  const warnHtml = w => (w.length ? `<ul class="issues warn">${w.map(x => `<li><span>${esc(x)}</span></li>`).join('')}</ul>` : '');
+  if (!race) { box.innerHTML = `<p class="muted">The CSV looks good: ${plural(rows.length, 'row')}. Add a race date to see the schedule.</p>${warnHtml(warnings)}`; return; }
+  const today = localToday(), dated = anchorRows(rows, race);
+  const all = warnings.slice();
+  if (race < today) all.push('That race date has already passed.');
+  const past = dated.filter(r => r.date < today && r.type !== 'rest');
+  const start = dated[0].date, totalDist = dated.reduce((s, r) => s + (NO_MILEAGE.has(r.type) ? 0 : r.distance || 0), 0);
+  const raceRow = dated.filter(r => r.type === 'race').pop();
+  const weekdayShift = raceRow && DAYS[dayIndex(race)] !== raceRow.day;
+  box.innerHTML = `<div class="facts">
+      <div><span class="label">Week 1 starts</span><strong>${esc(fmtShort(start))}</strong><span class="muted small">${esc(fmt(start, { weekday: 'long', year: 'numeric' }))}</span></div>
+      <div><span class="label">Race day</span><strong>${esc(fmtShort(race))}</strong><span class="muted small">${esc(fmt(race, { weekday: 'long', year: 'numeric' }))}</span></div>
+      <div><span class="label">Length</span><strong>${plural(Math.max(...dated.map(r => r.week)), 'week')}</strong><span class="muted small">${plural(dated.filter(r => r.type !== 'rest').length, 'workout')}</span></div>
+      <div><span class="label">Planned distance</span><strong>${num(totalDist)} ${esc(unit)}</strong><span class="muted small">Cross-training not counted</span></div>
+    </div>
+    ${weekdayShift ? `<p class="notice">Your race is on a ${esc(fmt(race, { weekday: 'long' }))}, but the plan has it on a ${esc(raceRow.day)}. Every workout moves by the same amount to keep its spacing.</p>` : ''}
+    ${warnHtml(all)}
+    ${past.length ? `<div class="notice" style="display:grid;gap:8px"><span>${plural(past.length, 'workout')} would fall before today.</span>
+      <label class="check"><input type="checkbox" id="exclude-past" ${excludeChoice ? 'checked' : ''}><span>Leave ${past.length === 1 ? 'it' : 'them'} out of my stats</span></label></div>` : ''}
+    <div class="scroll" tabindex="0" aria-label="Dated schedule"><table><thead><tr><th class="nw">Date</th><th>Wk</th><th>Workout</th><th class="nw">Size</th><th>Target</th></tr></thead><tbody>
+      ${dated.map(r => `<tr><td class="nw">${esc(fmtDay(r.date))}</td><td>${r.week}</td><td class="nw">${esc(TYPE_LABEL[r.type])}</td><td class="nw">${r.distance != null ? `${num(r.distance)} ${esc(unit)}` : r.duration_min != null ? `${r.duration_min} min` : ''}</td><td>${esc(r.target)}</td></tr>`).join('')}
+    </tbody></table></div>
+    ${!name ? '<p class="muted small">Add a plan name to continue.</p>' : ''}`;
+  if (name) { state.imported = { name, race_date: race, unit, rows }; btn.disabled = false; }
+}
+function updateReplaceNote() {
+  const plan = activePlan(), note = $('replace-note');
+  if (!plan) { note.hidden = true; return; }
+  note.hidden = false;
+  note.textContent = plan.is_sample ? 'Your plan will replace the example plan.' : `Your plan will replace ${plan.name} as the active plan. It stays saved with its logs under Progress.`;
+}
+
+function confirmImport() {
+  const pending = state.imported;
+  if (!pending) return;
+  const excl = $('exclude-past');
+  const plan = buildPlan({ ...pending, excludePast: excl ? excl.checked : false, today: localToday(), id: `plan-${Date.now().toString(36)}` });
+  const old = state.plans.filter(p => p.status === 'active');
+  savePlan(plan);
+  old.forEach(retirePlan);
+  ['csv', 'plan-name', 'race-date'].forEach(i => { $(i).value = ''; });
+  $('unit').value = 'mi';
+  $('csv-file').value = '';
+  state.calMonth = null;
+  renderPreview();
+  location.hash = 'today';
+  renderPlanViews();
+  toast(`Imported ${plan.name}.`);
+}
+
+/* ---------- Sheet ---------- */
+function openLog(wid) {
+  const plan = activePlan(), w = plan && plan.workouts[wid];
+  if (!w) return;
+  state.sheet = { mode: 'log', wid, planId: plan.id };
+  $('sheet-title').textContent = TYPE_LABEL[w.type];
+  const size = sizeText(w, plan.unit);
+  $('sheet-sub').textContent = [fmtDay(w.scheduled_date), isMoved(w) && `Moved from ${fmtDay(w.original_date)}`, w.plan_week != null ? `Week ${w.plan_week}` : 'Unplanned', size && `Planned ${size}`, w.target, w.notes].filter(Boolean).join(' · ');
+  $('add-fields').hidden = true;
+  $('status-field').hidden = w.plan_week == null;
+  const logged = w.status === 'done' || w.status === 'skipped';
+  const st = logged ? w.status : w.scheduled_date > localToday() ? 'planned' : 'done';
+  $('sheet-links').hidden = false;
+  $('link-move').hidden = w.type === 'race';
+  $('link-edit').hidden = w.plan_week == null;
+  $('link-race').hidden = w.type !== 'race';
+  $('st-' + st).checked = true;
+  $('dist-label').textContent = `Distance (${plan.unit})`;
+  const distVal = logged ? w.actual_distance : w.planned_distance;
+  const durVal = logged ? w.actual_duration_min : w.planned_duration_min;
+  $('f-dist').value = distVal ?? '';
+  $('f-dur').value = durVal ?? '';
+  setEffort(w.effort);
+  $('f-notes').value = w.log_notes || '';
+  $('f-link').value = w.smashrun_url || '';
+  $('sheet-delete').hidden = w.plan_week != null;
+  syncSheet();
+  openSheet();
+}
+function openAdd(date) {
+  const plan = activePlan();
+  if (!plan) return;
+  state.sheet = { mode: 'add', planId: plan.id };
+  $('sheet-title').textContent = 'Add a run';
+  $('sheet-sub').textContent = 'It counts toward your actual distance, not the plan.';
+  $('add-fields').hidden = false;
+  $('sheet-links').hidden = true;
+  $('status-field').hidden = true;
+  $('add-date').value = date || localToday();
+  $('add-type').value = 'easy';
+  $('dist-label').textContent = `Distance (${plan.unit})`;
+  $('f-dist').value = ''; $('f-dur').value = '';
+  setEffort(null);
+  $('f-notes').value = ''; $('f-link').value = '';
+  $('sheet-delete').hidden = true;
+  syncSheet();
+  openSheet();
+}
+function setEffort(v) {
+  document.querySelectorAll('input[name=effort]').forEach(r => { r.checked = Number(r.value) === v; });
+}
+function sheetStatus() {
+  if (state.sheet && state.sheet.mode === 'log') {
+    const plan = activePlan(), w = plan && plan.workouts[state.sheet.wid];
+    if (w && w.plan_week == null) return 'done';
+    return document.querySelector('input[name=status]:checked')?.value || 'done';
+  }
+  return 'done';
+}
+function syncSheet() {
+  const st = sheetStatus();
+  $('actual-fields').style.display = st === 'done' ? 'grid' : 'none';
+  $('notes-field').hidden = st === 'planned';
+  $('link-field').hidden = st !== 'done';
+  $('notes-label').textContent = st === 'skipped' ? 'Reason (optional)' : 'Notes';
+  $('form-error').hidden = true;
+}
+function openSheet() { const d = $('sheet'); if (!d.open) d.showModal(); }
+function closeSheet() { const d = $('sheet'); if (d.open) d.close(); state.sheet = null; }
+function formError(msg) { const e = $('form-error'); e.textContent = msg; e.hidden = false; }
+function numField(id) {
+  const raw = $(id).value.trim();
+  if (raw === '') return null;
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 ? v : NaN;
+}
+function submitSheet() {
+  const sh = state.sheet;
+  const plan = sh && state.plans.find(p => p.id === sh.planId);
+  if (!plan) return closeSheet();
+  const st = sheetStatus();
+  const dist = numField('f-dist'), dur = numField('f-dur');
+  const link = $('f-link').value.trim();
+  if (st === 'done') {
+    if (Number.isNaN(dist)) return formError('Enter the distance as a number, such as 5.2.');
+    if (Number.isNaN(dur)) return formError('Enter the time in minutes, such as 45.');
+    if (link && !/^https:\/\/\S+$/i.test(link)) return formError('The Smashrun link should start with https://.');
+  }
+  const effortEl = document.querySelector('input[name=effort]:checked');
+  const fields = { status: st, actual_distance: null, actual_duration_min: null, effort: null, log_notes: '', smashrun_url: '' };
+  if (st === 'done') Object.assign(fields, { actual_distance: dist, actual_duration_min: dur === null ? null : Math.round(dur), effort: effortEl ? Number(effortEl.value) : null, log_notes: $('f-notes').value.trim(), smashrun_url: link });
+  if (st === 'skipped') fields.log_notes = $('f-notes').value.trim();
+  if (sh.mode === 'add') {
+    const date = $('add-date').value;
+    if (!date) return formError('Choose a date for this run.');
+    if (dist === null && dur === null) return formError('Enter a distance or a time.');
+    const wid = `u${Date.now().toString(36)}`;
+    closeSheet();
+    patchWorkout(plan, wid, { plan_week: null, plan_day: null, sort_order: null, original_date: date, scheduled_date: date, type: $('add-type').value, planned_distance: null, planned_duration_min: null, target: '', notes: '', excluded: false, ...fields });
+    return toast('Run added.');
+  }
+  const wid = sh.wid;
+  closeSheet();
+  patchWorkout(plan, wid, fields);
+  toast(st === 'done' ? 'Run logged.' : st === 'skipped' ? 'Marked as skipped.' : 'Log cleared.');
+}
+
+function quickDone(wid) {
+  const plan = activePlan(), w = plan && plan.workouts[wid];
+  if (!w) return;
+  const before = { status: w.status, actual_distance: w.actual_distance ?? null, actual_duration_min: w.actual_duration_min ?? null };
+  patchWorkout(plan, wid, { status: 'done', actual_distance: w.planned_distance ?? null, actual_duration_min: w.planned_duration_min ?? null });
+  toast(`${TYPE_LABEL[w.type]} logged.`, 'Undo', () => patchWorkout(activePlan(), wid, before));
+}
+
+/* ---------- Rescheduling sheet: move, edit, shift, race date ---------- */
+let tool = null;
+function openTool(mode, wid, opts = {}) {
+  const plan = activePlan();
+  if (!plan) return;
+  tool = { mode, wid, planId: plan.id };
+  const w = wid ? plan.workouts[wid] : null, today = localToday();
+  const del = $('tool-delete');
+  del.hidden = true; del.dataset.armed = ''; del.textContent = 'Delete workout';
+  $('tool-error').hidden = true;
+  $('tool-submit').disabled = false;
+  $('tool-submit').textContent = 'Save';
+  if (mode === 'move') {
+    $('tool-title').textContent = `Move ${describe(w)}`;
+    $('tool-sub').textContent = `Now on ${fmtDay(w.scheduled_date)}${isMoved(w) ? `. Originally ${fmtDay(w.original_date)}.` : '.'}`;
+    $('tool-body').innerHTML = `<label class="field"><span>New date</span><input id="t-date" type="date" value="${w.scheduled_date}"></label>
+      ${isMoved(w) ? `<div><button class="link" type="button" data-action="move-original">Move back to ${esc(fmtDay(w.original_date))}</button></div>` : ''}`;
+    $('tool-submit').textContent = 'Move';
+  } else if (mode === 'edit') {
+    $('tool-title').textContent = 'Edit workout';
+    $('tool-sub').textContent = `${fmtDay(w.scheduled_date)} · Week ${w.plan_week}`;
+    const typeOptions = TYPES.filter(t => t !== 'rest' && t !== 'race').map(t => `<option value="${t}" ${t === w.type ? 'selected' : ''}>${TYPE_LABEL[t]}</option>`).join('');
+    $('tool-body').innerHTML = `${w.type === 'race' ? '' : `<label class="field"><span>Type</span><select id="t-type">${typeOptions}</select></label>`}
+      <div class="two"><label class="field"><span>Planned distance (${esc(plan.unit)})</span><input id="t-dist" type="number" min="0" step="any" inputmode="decimal" value="${w.planned_distance ?? ''}"></label>
+      <label class="field"><span>Planned time (minutes)</span><input id="t-dur" type="number" min="0" step="1" inputmode="numeric" value="${w.planned_duration_min ?? ''}"></label></div>
+      <label class="field"><span>Target</span><input id="t-target" type="text" value="${esc(w.target)}"></label>
+      <label class="field"><span>Notes</span><textarea id="t-notes" rows="2">${esc(w.notes)}</textarea></label>`;
+    del.hidden = w.type === 'race';
+  } else if (mode === 'shift') {
+    $('tool-title').textContent = 'Shift schedule';
+    const keepRace = opts.keepRace !== false;
+    $('tool-sub').textContent = 'Moves unlogged workouts from the start date forward. Logged runs and earlier workouts stay where they are.';
+    $('tool-body').innerHTML = `<div class="two"><label class="field"><span>Starting from</span><input id="t-from" type="date" value="${today}"></label>
+      <label class="field"><span id="t-days-label">Days later</span><input id="t-days" type="number" step="1" inputmode="numeric" value="${keepRace ? 1 : ''}"></label></div>
+      <label class="check"><input type="checkbox" id="t-keep" ${keepRace ? 'checked' : ''}><span>Keep race date (${esc(fmtDay(plan.race_date))})</span></label>
+      <label class="field" id="t-race-field"><span>New race date</span><input id="t-race" type="date" value="${plan.race_date}"></label>
+      <div id="t-preview" style="display:grid;gap:10px"></div>`;
+  }
+  updateToolPreview();
+  const d = $('tool-sheet');
+  if (!d.open) d.showModal();
+}
+function closeTool() { const d = $('tool-sheet'); if (d.open) d.close(); tool = null; }
+function toolError(msg) { const e = $('tool-error'); e.textContent = msg; e.hidden = false; }
+function readShift() {
+  const from = $('t-from').value, raw = $('t-days').value.trim(), keepRace = $('t-keep').checked, days = Number(raw);
+  let problem = null;
+  if (!from) problem = 'Choose a start date.';
+  else if (!/^-?\d+$/.test(raw)) problem = keepRace ? 'Enter a whole number of days.' : 'Enter a new race date or a whole number of days.';
+  else if (keepRace && days < 1) problem = 'To move workouts earlier, turn off Keep race date.';
+  else if (days === 0) problem = 'Enter a new race date or a number of days.';
+  else if (Math.abs(days) > 365) problem = 'Choose a shift of 365 days or fewer.';
+  return { from, days, keepRace, problem };
+}
+function syncShiftFields(e) {
+  const plan = activePlan();
+  if (!plan || !tool || tool.mode !== 'shift') return;
+  const id = e && e.target && e.target.id;
+  if (id === 't-race' && $('t-race').value) $('t-days').value = daysBetween(plan.race_date, $('t-race').value);
+  if ((id === 't-days' || id === 't-keep') && /^-?\d+$/.test($('t-days').value.trim())) $('t-race').value = addDays(plan.race_date, Number($('t-days').value));
+  const keep = $('t-keep').checked;
+  $('t-race-field').hidden = keep;
+  $('t-days-label').textContent = keep ? 'Days later' : 'Days later (minus for earlier)';
+}
+function updateToolPreview(e) {
+  if (!tool) return;
+  const plan = activePlan(), box = $('t-preview'), submit = $('tool-submit');
+  if (!box || !plan) return;
+  $('tool-error').hidden = true;
+  if (tool.mode !== 'shift') return;
+  syncShiftFields(e);
+  const { from, days, keepRace, problem } = readShift();
+  if (problem) { box.innerHTML = `<p class="muted small">${esc(problem)}</p>`; submit.disabled = true; submit.textContent = 'Shift'; return; }
+  const today = localToday(), s = computeShift(plan, from, days, keepRace, today);
+  const when = `${plural(Math.abs(days), 'day')} ${days > 0 ? 'later' : 'earlier'}`;
+  const sample = s.runs[0];
+  const moveText = s.runs.length ? `${plural(s.runs.length, 'workout')} will move ${when}.${sample ? ` The first, ${esc(describe(sample.w))} on ${esc(fmtDay(sample.w.scheduled_date))}, lands on ${esc(fmtDay(sample.to))}.` : ''}` : 'No unlogged workouts fall in this range.';
+  box.innerHTML = `<p>${moveText}</p>
+    ${keepRace ? '' : `<p><strong>Race day will move to ${esc(fmtDay(s.newRace))}.</strong> Nothing will be deleted.</p>`}
+    ${s.dropRuns.length ? `<div class="notice" style="display:grid;gap:6px"><strong>${plural(s.dropRuns.length, 'workout')} would land on or after race day and will be deleted:</strong>
+      <ul class="change-list">${s.dropRuns.slice(0, 8).map(x => `<li>${esc(TYPE_LABEL[x.w.type])}${sizeText(x.w, plan.unit) ? `, ${esc(sizeText(x.w, plan.unit))}` : ''} on ${esc(fmtDay(x.w.scheduled_date))}</li>`).join('')}${s.dropRuns.length > 8 ? `<li>And ${s.dropRuns.length - 8} more</li>` : ''}</ul>
+      <span class="small">To keep them, shift by fewer days or turn off Keep race date.</span></div>` : ''}
+    ${s.past ? `<p class="notice">${plural(s.past, 'workout')} would land before today and show as not logged.</p>` : ''}
+    ${s.crowded ? `<p class="notice">${plural(s.crowded, 'workout')} would land before your start date and may share a day with other workouts.</p>` : ''}
+    ${s.behind ? `<p class="notice">${plural(s.behind, 'earlier workout')} would stay on or after the new race date.</p>` : ''}
+    ${!keepRace && s.newRace < today ? '<p class="notice">The new race date has already passed.</p>' : ''}`;
+  submit.disabled = !Object.keys(s.edits).length && keepRace;
+  submit.textContent = s.dropRuns.length ? `Shift and delete ${s.dropRuns.length}` : keepRace ? `Shift ${plural(s.runs.length, 'workout')}` : 'Shift workouts and race';
+}
+function submitTool() {
+  if (!tool) return;
+  const plan = activePlan();
+  if (!plan) return closeTool();
+  const today = localToday();
+  if (tool.mode === 'move') {
+    const to = $('t-date').value, err = moveWorkout(tool.wid, to);
+    if (err) return toolError(err);
+  } else if (tool.mode === 'edit') {
+    const w = plan.workouts[tool.wid];
+    const read = id => { const raw = $(id).value.trim(); if (raw === '') return null; const v = Number(raw); return Number.isFinite(v) && v >= 0 ? v : NaN; };
+    const dist = read('t-dist'), dur = read('t-dur');
+    if (Number.isNaN(dist)) return toolError('Enter the distance as a number, such as 5.2.');
+    if (Number.isNaN(dur)) return toolError('Enter the time in minutes, such as 45.');
+    const fields = { planned_distance: dist, planned_duration_min: dur === null ? null : Math.round(dur), target: $('t-target').value.trim(), notes: $('t-notes').value.trim() };
+    if ($('t-type')) fields.type = $('t-type').value;
+    applyChange(plan, `Updated the workout on ${fmtDay(w.scheduled_date)}.`, { [tool.wid]: fields });
+  } else if (tool.mode === 'shift') {
+    const { from, days, keepRace, problem } = readShift();
+    if (problem) return toolError(problem);
+    const s = computeShift(plan, from, days, keepRace, today);
+    if (!Object.keys(s.edits).length && keepRace) return toolError('There are no unlogged workouts to shift from that date.');
+    const when = `${plural(s.runs.length, 'workout')} ${plural(Math.abs(days), 'day')} ${days > 0 ? 'later' : 'earlier'}`;
+    if (keepRace) applyChange(plan, `Shifted ${when}${s.dropRuns.length ? ` and deleted ${s.dropRuns.length}` : ''}.`, s.edits);
+    else {
+      applyChange(plan, `Shifted ${when} and moved race day to ${fmtDay(s.newRace)}.`, s.edits, { race_date: s.newRace });
+      state.calMonth = null;
+    }
+  }
+  closeTool();
+}
+function chipFromKey(e) {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.chip[role=button]')) { e.preventDefault(); e.target.click(); }
+}
+document.addEventListener('keydown', chipFromKey);
+let draggedId = null;
+document.addEventListener('dragstart', e => {
+  const chip = e.target.closest && e.target.closest('.chip[draggable="true"]');
+  if (!chip) return;
+  draggedId = chip.dataset.id;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', draggedId);
+});
+const clearDrag = () => document.querySelectorAll('.day.dragover').forEach(d => d.classList.remove('dragover'));
+document.addEventListener('dragover', e => {
+  const cell = draggedId && e.target.closest && e.target.closest('.day[data-date]');
+  if (!cell) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  if (!cell.classList.contains('dragover')) { clearDrag(); cell.classList.add('dragover'); }
+});
+document.addEventListener('drop', e => {
+  const cell = draggedId && e.target.closest && e.target.closest('.day[data-date]');
+  if (!cell) return;
+  e.preventDefault();
+  const id = draggedId;
+  draggedId = null;
+  clearDrag();
+  const err = moveWorkout(id, cell.dataset.date);
+  if (err) toast(err);
+});
+document.addEventListener('dragend', () => { draggedId = null; clearDrag(); });
+
+/* ---------- Toast, routing, events ---------- */
+let toastTimer;
+function toast(msg, actionLabel, action) {
+  const t = $('toast');
+  t.innerHTML = '';
+  const s = document.createElement('span'); s.textContent = msg; t.append(s);
+  if (actionLabel) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = actionLabel;
+    b.onclick = () => { t.hidden = true; action(); };
+    t.append(b);
+  }
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, actionLabel ? 7000 : 3500);
+}
+function renderPlanViews() {
+  renderToday();
+  renderCalendar();
+  renderProgress();
+  updateReplaceNote();
+}
+function route() {
+  let v = (location.hash || '').replace('#', '');
+  if (!['today', 'calendar', 'progress', 'import'].includes(v)) v = 'today';
+  state.view = v;
+  ['today', 'calendar', 'progress', 'import'].forEach(n => { $('v-' + n).hidden = n !== v; });
+  document.querySelectorAll('[data-nav]').forEach(a => {
+    if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
+  if (v === 'calendar') { renderCalendar(); scrollToCurrentWeek(); }
+  if (v === 'today') renderToday();
+  if (v === 'progress') renderProgress();
+}
+function fillSample() {
+  $('csv').value = sampleCsv();
+  if (!$('plan-name').value) $('plan-name').value = 'Example Half Marathon';
+  if (!$('race-date').value) {
+    const nextMon = addDays(monday(localToday()), 7);
+    $('race-date').value = addDays(nextMon, 83);
+  }
+  renderPreview();
+}
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const a = el.dataset.action;
+  if (a === 'quick-done') quickDone(el.dataset.id);
+  else if (a === 'open-log') openLog(el.dataset.id);
+  else if (a === 'add-run') openAdd(el.dataset.date);
+  else if (a === 'close-sheet') closeSheet();
+  else if (a === 'delete-run') {
+    const sh = state.sheet, plan = sh && state.plans.find(p => p.id === sh.planId);
+    if (el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to delete'; return; }
+    el.dataset.armed = ''; el.textContent = 'Delete run';
+    const wid = sh.wid; closeSheet();
+    applyChange(plan, 'Deleted the run.', { [wid]: { deleted: true } });
+  } else if (a === 'tool-move' || a === 'tool-edit') {
+    const wid = state.sheet && state.sheet.wid;
+    closeSheet();
+    openTool(a === 'tool-move' ? 'move' : 'edit', wid);
+  } else if (a === 'tool-shift' || a === 'tool-race') {
+    closeSheet();
+    openTool('shift', null, a === 'tool-race' ? { keepRace: false } : {});
+  } else if (a === 'progress-plan') { state.progressId = el.dataset.id; renderProgress(); window.scrollTo(0, 0); }
+  else if (a === 'activate-plan') activatePlan(el.dataset.id);
+  else if (a === 'export-json') saveFile(`mile-marker-backup-${localToday()}.json`, backupJson());
+  else if (a === 'export-csv') { const p = progressPlan(); if (p) saveFile(`${slug(p.name)}.csv`, planToCsv(p)); }
+  else if (a === 'restore-confirm') confirmRestore();
+  else if (a === 'restore-cancel') { state.restore = null; renderProgress(); }
+  else if (a === 'close-tool') closeTool();
+  else if (a === 'undo-last') undoLast();
+  else if (a === 'move-original') {
+    const w = activePlan().workouts[tool.wid];
+    $('t-date').value = w.original_date;
+    $('tool-form').requestSubmit();
+  } else if (a === 'tool-delete') {
+    if (el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Tap again to delete'; return; }
+    const plan = activePlan(), wid = tool.wid, w = plan.workouts[wid];
+    closeTool();
+    applyChange(plan, `Deleted the ${describe(w)} on ${fmtDay(w.scheduled_date)}.`, { [wid]: { deleted: true } });
+  } else if (a === 'month' || a === 'month-today') {
+    if (a === 'month-today') state.calMonth = localToday().slice(0, 7);
+    else {
+      const [y, m] = state.calMonth.split('-').map(Number);
+      const d = new Date(Date.UTC(y, m - 1 + Number(el.dataset.delta), 1));
+      state.calMonth = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
+    }
+    renderCalendar();
+  } else if (a === 'try-sample') { location.hash = 'import'; fillSample(); }
+  else if (a === 'use-sample') fillSample();
+  else if (a === 'confirm-import') confirmImport();
+  else if (a === 'copy-prompt') {
+    const text = $('prompt-text').textContent;
+    try { await navigator.clipboard.writeText(text); el.textContent = 'Copied'; setTimeout(() => { el.textContent = 'Copy prompt'; }, 2000); }
+    catch (err) {
+      const det = document.querySelector('details.prompt'); det.open = true;
+      const r = document.createRange(); r.selectNodeContents($('prompt-text'));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      toast('Copy didn’t work here. The prompt is selected, so copy it manually.');
+    }
+  }
+});
+$('sheet-form').addEventListener('submit', e => { e.preventDefault(); submitSheet(); });
+$('tool-form').addEventListener('submit', e => { e.preventDefault(); submitTool(); });
+$('tool-form').addEventListener('input', updateToolPreview);
+$('tool-sheet').addEventListener('close', () => { tool = null; });
+$('tool-sheet').addEventListener('click', e => { if (e.target === $('tool-sheet')) closeTool(); });
+$('sheet').addEventListener('close', () => {
+  state.sheet = null;
+  const del = $('sheet-delete'); del.dataset.armed = ''; del.textContent = 'Delete run';
+});
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
+document.querySelectorAll('input[name=status]').forEach(r => r.addEventListener('change', syncSheet));
+['csv', 'plan-name', 'race-date', 'unit'].forEach(id => $(id).addEventListener('input', renderPreview));
+$('preview').addEventListener('change', e => { if (e.target.id === 'exclude-past') excludeChoice = e.target.checked; });
+document.addEventListener('change', e => {
+  if (e.target.id === 'progress-plan') { state.progressId = e.target.value; renderProgress(); }
+  if (e.target.id === 'restore-file') {
+    const f = e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { state.restore = parseBackup(String(r.result)); renderProgress(); };
+    r.onerror = () => { state.restore = { error: 'That file couldn’t be read, so nothing was restored.' }; renderProgress(); };
+    r.readAsText(f);
+  }
+});
+$('csv-file').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    $('csv').value = String(r.result);
+    if (!$('plan-name').value) $('plan-name').value = f.name.replace(/\.[^.]+$/, '');
+    renderPreview();
+  };
+  r.onerror = () => toast('That file couldn’t be read. Try pasting the CSV instead.');
+  r.readAsText(f);
+});
+$('add-type').innerHTML = TYPES.filter(t => t !== 'rest' && t !== 'race').map(t => `<option value="${t}">${TYPE_LABEL[t]}</option>`).join('');
+window.addEventListener('hashchange', route);
+wide.addEventListener('change', () => { renderCalendar(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderPlanViews(); });
+
+route();
+connect();
+</script>
+
+</body>
+</html>
