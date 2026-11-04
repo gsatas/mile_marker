@@ -87,8 +87,14 @@ Without Docker, restart the app or run `sudo systemctl restart mile-marker`.
 ## Smooth tab (optional)
 
 The Smooth tab previews a Smashrun run with its GPS track corrected by
-[run_smooth](../run_smooth): realistic distance, splits and the matched route. It's a preview
-only; nothing changes on Smashrun. Copy the corrected distance into the run's log yourself.
+[run_smooth](../run_smooth): realistic distance, splits and the matched route. From the preview
+you can replace the run on Smashrun with the smoothed version, and restore the original later.
+Both need the passphrase set on the run_smooth side.
+
+**Log in Mile Marker** then records the run as it is on Smashrun at that moment, with its
+distance, time and link. If you replaced it, that's the smoothed run; if not, the original. It
+offers the workout scheduled on the run's date, a workout already linked to that run (to update
+it after smoothing), or a new unplanned run. Each log can be undone from the message that follows.
 
 run_smooth runs as its own container on Mile Marker's Docker network. Start Mile Marker first,
 then follow the web service steps in run_smooth's README. Mile Marker finds it at

@@ -167,7 +167,7 @@ details.prompt summary { padding: 11px 14px; font-weight: 600; cursor: pointer; 
 pre.code { margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; }
 .field { display: grid; gap: 5px; min-width: 0; }
 .field > span, fieldset legend { font-weight: 600; font-size: 14px; padding: 0; }
-input[type=text], input[type=date], input[type=number], input[type=url], select, textarea { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+input[type=text], input[type=password], input[type=date], input[type=number], input[type=url], select, textarea { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 textarea { resize: vertical; }
 #csv { min-height: 170px; font: 13px/1.5 var(--mono); }
 .fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
@@ -266,6 +266,9 @@ details.numbers .scroll { margin-top: 10px; }
 .split-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; }
 .split-head .seg { width: 140px; }
 .faster { color: var(--good); } .slower { color: var(--warn); }
+.write-box { display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.write-box .field { max-width: 360px; }
+.write-done { color: var(--good); font-weight: 600; }
 .plots { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .plots figure { margin: 0; display: grid; gap: 6px; }
 .plots img { display: block; width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
@@ -294,7 +297,7 @@ details.numbers .scroll { margin-top: 10px; }
   <div id="v-progress" class="progress" hidden></div>
   <div id="v-smooth" class="smooth" hidden>
     <h1>Smooth a run</h1>
-    <p class="muted">Preview your latest run, or paste a Smashrun run link. The smoother fetches the run, keeps a backup, and shows its corrected distance and splits. This is a preview: nothing changes on Smashrun.</p>
+    <p class="muted">Preview your latest run, or paste a Smashrun run link. The smoother fetches the run, keeps a backup, and shows its corrected distance and splits. Previewing never changes Smashrun. Replacing a run needs the passphrase.</p>
     <div id="smooth-health"></div>
     <form class="smooth-form" id="smooth-form" novalidate>
       <label class="field"><span>Smashrun link or activity ID</span><input id="smooth-link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://smashrun.com/you/run/47383521"></label>
@@ -1581,7 +1584,7 @@ function toast(msg, actionLabel, action) {
 }
 /* ---------- Smooth: previews from the run_smooth service, separate from the plan ---------- */
 const MILE_M = 1609.344;
-const smooth = { job: null, error: '', health: null, unit: null, timer: null };
+const smooth = { job: null, error: '', health: null, unit: null, timer: null, write: null, writeError: '', pass: '', force: false, wtimer: null, target: null, addType: 'easy', logged: null };
 const fmtPace = s => { if (s == null) return '–'; const r = Math.round(s); return `${Math.floor(r / 60)}:${pad(r % 60)}`; };
 const fmtClock = s => { const r = Math.round(s), h = Math.floor(r / 3600), m = Math.floor(r / 60) % 60; return h ? `${h}:${pad(m)}:${pad(r % 60)}` : `${m}:${pad(r % 60)}`; };
 const capital = s => String(s || '').replace(/^./, c => c.toUpperCase());
@@ -1601,8 +1604,8 @@ async function smoothHealth() {
 async function startSmooth(latest) {
   const link = $('smooth-link').value.trim();
   if (!latest && !link) { smooth.error = 'Paste a Smashrun link or activity ID, or choose Latest run.'; return renderSmooth(); }
-  clearTimeout(smooth.timer);
-  smooth.error = ''; smooth.job = { status: 'queued' };
+  clearTimeout(smooth.timer); clearTimeout(smooth.wtimer);
+  smooth.error = ''; smooth.job = { status: 'queued' }; smooth.write = null; smooth.writeError = ''; smooth.force = false; smooth.target = null; smooth.logged = null;
   renderSmooth();
   const body = latest ? { latest: true } : { link };
   try { smooth.job = await smoothFetch('preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); pollSmooth(); }
@@ -1619,6 +1622,126 @@ function pollSmooth() {
     renderSmooth();
     pollSmooth();
   }, 1000);
+}
+/* Replace and restore change Smashrun, so they need the passphrase and a second tap. */
+async function startWrite(kind, payload) {
+  clearTimeout(smooth.wtimer);
+  smooth.writeError = '';
+  smooth.write = { kind, status: 'queued' };
+  renderSmooth();
+  try {
+    smooth.write = await smoothFetch(kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, passphrase: smooth.pass }) });
+    pollWrite();
+  } catch (e) { smooth.write = null; smooth.writeError = e.message; }
+  renderSmooth();
+}
+function pollWrite() {
+  clearTimeout(smooth.wtimer);
+  const w = smooth.write;
+  if (!w || !w.id || w.status === 'done' || w.status === 'error') return;
+  smooth.wtimer = setTimeout(async () => {
+    try { smooth.write = await smoothFetch(`jobs/${encodeURIComponent(w.id)}`); }
+    catch (e) { smooth.write = { kind: w.kind, status: 'error', error: `${e.message} The change may still have gone through, so check the run on Smashrun.` }; }
+    renderSmooth();
+    pollWrite();
+  }, 1000);
+}
+function writeBox(r, show) {
+  const h = smooth.health || {}, w = smooth.write;
+  if (h.writes === false) return `<section class="write-box"><h2>Change on Smashrun</h2><p class="small muted">To replace runs from here, add a passphrase file next to the Smashrun token on the server.</p></section>`;
+  const notes = v => { const msgs = Object.values(v || {}).flat(); return msgs.length ? `<p class="small muted">Smashrun noted: ${esc(msgs.join(' '))}</p>` : ''; };
+  const pass = `<label class="field"><span>Passphrase</span><input id="smooth-pass" type="password" autocomplete="current-password"></label>`;
+  const err = smooth.writeError ? `<p class="form-error">${esc(smooth.writeError)}</p>` : '';
+  const restoreBtn = id => `<div class="actions"><button class="btn" type="button" data-action="smooth-restore" data-id="${esc(id)}">Restore the original</button></div>`;
+  if (w && (w.status === 'queued' || w.status === 'running')) return `<section class="write-box"><h2>Change on Smashrun</h2><p class="muted">${esc(w.step || 'Waiting to start')}…</p></section>`;
+  if (w && w.status === 'done') {
+    const x = w.result, moved = x.new_id && x.new_id !== x.old_id ? ` It now has activity ID ${esc(x.new_id)}.` : '';
+    if (x.action === 'replace') return `<section class="write-box"><h2>Change on Smashrun</h2>
+      <p class="write-done">Replaced. Smashrun now has the smoothed run, ${show(x.distance_m)}.</p>
+      ${moved || Math.abs(x.distance_m - 5000) < 60 ? `<p class="small">${esc(moved.trim())}${Math.abs(x.distance_m - 5000) < 60 ? ' Smashrun may round a run this close to 5K to exactly 5.00 km.' : ''}</p>` : ''}
+      ${x.is_race ? '<p class="notice">This run was a race. Smashrun clears the race flag on upload, so flag it as a race again on the Smashrun website.</p>' : ''}
+      ${notes(x.validations)}${err}${pass}${restoreBtn(x.new_id || x.old_id)}</section>`;
+    return `<section class="write-box"><h2>Change on Smashrun</h2>
+      <p class="write-done">Restored the original run, ${show(x.distance_m)}.</p>${moved ? `<p class="small">${esc(moved.trim())}</p>` : ''}
+      <p class="small muted">The smoothed version is saved on the server in case you want it back.</p>${notes(x.validations)}</section>`;
+  }
+  const failed = w && w.status === 'error' ? `<p class="form-error">${esc(capital(w.error))}</p>` : '';
+  const used = w && w.kind === 'replace';
+  return `<section class="write-box"><h2>Change on Smashrun</h2>
+    ${used ? '' : `<p class="small">Replace deletes run ${esc(r.activity_id)} on Smashrun and uploads the smoothed version, ${show(r.distance.new_m)}. Your notes stay. The original is saved on the server, and you can restore it from here afterwards.${r.is_race ? ' Smashrun clears the race flag on upload, so you’ll need to flag it as a race again.' : ''}</p>`}
+    ${r.restorable ? `<p class="small">This run was written by the smoother. Restore puts the original recording back.</p>` : ''}
+    ${!used && r.warnings.length ? `<label class="check"><input type="checkbox" id="smooth-force" ${smooth.force ? 'checked' : ''}><span>Replace anyway. It looks already processed (see above).</span></label>` : ''}
+    ${failed}${err}${pass}
+    <div class="actions">
+      ${used ? '' : `<button class="btn primary" type="button" data-action="smooth-replace">Replace on Smashrun</button>`}
+      ${r.restorable ? `<button class="btn" type="button" data-action="smooth-restore" data-id="${esc(r.activity_id)}">Restore the original</button>` : ''}
+    </div></section>`;
+}
+/* What to log is whatever Smashrun has now: the smoothed run after a replace, the original
+   after a restore, otherwise the run as previewed. */
+function smashrunNow(r) {
+  const w = smooth.write;
+  if (w && w.status === 'done') return { id: w.result.new_id || w.result.old_id, link: w.result.link, distance_m: w.result.distance_m, duration_s: w.result.duration_s, smoothed: w.result.action === 'replace' };
+  return { id: r.activity_id, link: r.link, distance_m: r.distance.smashrun_m, duration_s: r.duration_s, smoothed: r.smoothed };
+}
+const runIdIn = url => { const m = /\/run\/(\d{5,})(?:\D|$)/.exec(url || ''); return m ? Number(m[1]) : null; };
+/* Workouts this run could be logged to: one already linked to it, then that day's runs. */
+function logChoices(plan, r, now) {
+  const ids = new Set([now.id, r.activity_id]);
+  const linked = list(plan).find(w => ids.has(runIdIn(w.smashrun_url)));
+  const date = (r.start || '').slice(0, 10);
+  const sameDay = list(plan).filter(w => (!linked || w.id !== linked.id) && w.scheduled_date === date && !NO_MILEAGE.has(w.type) && w.status !== 'skipped');
+  const label = w => `${TYPE_LABEL[w.type]}${sizeText(w, plan.unit) ? `, ${sizeText(w, plan.unit)}` : ''} · ${fmtDay(w.scheduled_date)}${w.status === 'done' ? ' (logged)' : ''}`;
+  const opts = [];
+  if (linked) opts.push({ value: linked.id, label: `Update: ${label(linked)}` });
+  sameDay.forEach(w => opts.push({ value: w.id, label: label(w) }));
+  opts.push({ value: 'new', label: `New unplanned run · ${date ? fmtDay(date) : 'today'}` });
+  const preferred = linked ? linked.id : (sameDay.find(w => w.status !== 'done') || sameDay[0] || { id: 'new' }).id;
+  return { opts, preferred, date };
+}
+function logBox(r, unit, conv) {
+  const plan = activePlan();
+  if (!plan) return `<section class="write-box"><h2>Log in Mile Marker</h2><p class="small muted">Import a plan to log runs.</p></section>`;
+  const w = smooth.write;
+  if (w && (w.status === 'queued' || w.status === 'running')) return '';
+  const now = smashrunNow(r), dist = conv(now.distance_m);
+  const { opts, preferred, date } = logChoices(plan, r, now);
+  if (!opts.some(o => o.value === smooth.target)) smooth.target = preferred;
+  const planUnitDist = (plan.unit === 'km' ? now.distance_m / 1000 : now.distance_m / MILE_M);
+  const done = smooth.logged && smooth.logged.key === `${now.id}|${now.distance_m}` ? `<p class="write-done">${esc(smooth.logged.msg)}</p>` : '';
+  return `<section class="write-box"><h2>Log in Mile Marker</h2>
+    <p class="small">Logs ${esc(planUnitDist.toFixed(2))} ${esc(plan.unit)}${now.duration_s ? ` in ${esc(Math.round(now.duration_s / 60))} min` : ''} with the link to ${now.smoothed ? 'the smoothed run' : 'the run as it is on Smashrun'}${now.smoothed ? '' : '. To log the smoothed distance, replace the run first'}.</p>
+    ${done}
+    <label class="field"><span>Log to</span><select id="smooth-target">${opts.map(o => `<option value="${esc(o.value)}" ${o.value === smooth.target ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>
+    ${smooth.target === 'new' ? `<label class="field"><span>Type</span><select id="smooth-add-type">${TYPES.filter(t => !NO_MILEAGE.has(t) && t !== 'race').map(t => `<option value="${t}" ${t === smooth.addType ? 'selected' : ''}>${TYPE_LABEL[t]}</option>`).join('')}</select></label>` : ''}
+    <div class="actions"><button class="btn primary" type="button" data-action="smooth-log" data-date="${esc(date)}">${smooth.target === 'new' ? 'Add run' : opts[0].value === smooth.target && opts[0].label.startsWith('Update') ? 'Update log' : 'Log run'}</button></div>
+  </section>`;
+}
+function logSmoothed() {
+  const plan = activePlan(), j = smooth.job;
+  if (!plan || !j || !j.result) return;
+  const r = j.result, now = smashrunNow(r);
+  const distance = Math.round((plan.unit === 'km' ? now.distance_m / 1000 : now.distance_m / MILE_M) * 100) / 100;
+  const fields = { status: 'done', actual_distance: distance, actual_duration_min: now.duration_s ? Math.round(now.duration_s / 60) : null, smashrun_url: now.link || '' };
+  const date = (r.start || '').slice(0, 10) || localToday();
+  let wid = smooth.target, msg;
+  if (wid === 'new') {
+    wid = `u${Date.now().toString(36)}`;
+    patchWorkout(plan, wid, { plan_week: null, plan_day: null, sort_order: null, original_date: date, scheduled_date: date, type: smooth.addType, planned_distance: null, planned_duration_min: null, target: '', notes: '', excluded: false, effort: null, log_notes: '', ...fields });
+    msg = `Added a ${TYPE_LABEL[smooth.addType].toLowerCase()} on ${fmtDay(date)}.`;
+    toast(msg, 'Undo', () => { patchWorkout(activePlan(), wid, { deleted: true }); smooth.logged = null; renderSmooth(); });
+  } else {
+    const w = plan.workouts[wid];
+    if (!w) return;
+    const before = {};
+    Object.keys(fields).forEach(k => { before[k] = w[k] ?? null; });
+    patchWorkout(plan, wid, fields);
+    msg = `Logged to ${TYPE_LABEL[w.type].toLowerCase()} on ${fmtDay(w.scheduled_date)}.`;
+    toast(msg, 'Undo', () => { patchWorkout(activePlan(), wid, before); smooth.logged = null; renderSmooth(); });
+  }
+  smooth.logged = { key: `${now.id}|${now.distance_m}`, msg: `${msg.replace(/\.$/, '')}: ${distance.toFixed(2)} ${plan.unit}.` };
+  smooth.target = wid;
+  renderSmooth();
 }
 function splitTable(rec, sm, unit) {
   const rows = Math.max(rec.length, sm.length);
@@ -1673,6 +1796,8 @@ function renderSmooth() {
     </div>
     <p class="small muted">${esc(notes.join(' · '))}. Original saved as ${esc(r.backup)}.</p>
     <div class="actions"><button class="btn" type="button" data-action="smooth-copy" data-value="${conv(d.new_m).toFixed(2)}">Copy ${conv(d.new_m).toFixed(2)} ${unit}</button></div>
+    ${writeBox(r, m => `${conv(m).toFixed(2)} ${unit}`)}
+    ${logBox(r, unit, conv)}
     <section style="display:grid;gap:10px"><div class="split-head"><h2>Splits</h2>
       <div class="seg" role="radiogroup" aria-label="Split unit">
         <label><input type="radio" name="smooth-unit" value="mi" ${unit === 'mi' ? 'checked' : ''}><span>mi</span></label>
@@ -1683,8 +1808,10 @@ function renderSmooth() {
       const src = `api/smooth/jobs/${encodeURIComponent(j.id)}/${p}.png`;
       return `<figure><a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${p === 'map' ? 'Matched route on the street map' : 'Pace and GPS diagnostics'}" loading="lazy"></a><figcaption class="small muted">${p === 'map' ? 'Matched route. Check this first if a number looks wrong.' : 'Pace, cadence and GPS trust over time.'}</figcaption></figure>`;
     }).join('')}</div>`;
+  if ($('smooth-pass')) $('smooth-pass').value = smooth.pass;
 }
 function renderPlanViews() {
+  if (state.view === 'smooth' && smooth.job && smooth.job.result) renderSmooth();
   renderToday();
   renderCalendar();
   renderProgress();
@@ -1743,6 +1870,14 @@ document.addEventListener('click', async e => {
   else if (a === 'restore-cancel') { state.restore = null; renderProgress(); }
   else if (a === 'close-tool') closeTool();
   else if (a === 'smooth-latest') startSmooth(true);
+  else if (a === 'smooth-log') logSmoothed();
+  else if (a === 'smooth-replace' || a === 'smooth-restore') {
+    if (!smooth.pass) { smooth.writeError = 'Enter the passphrase.'; renderSmooth(); return; }
+    const restoring = a === 'smooth-restore';
+    if (el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = restoring ? 'Tap again to restore' : 'Tap again to replace'; return; }
+    if (restoring) startWrite('restore', { activity_id: Number(el.dataset.id) });
+    else startWrite('replace', { job: smooth.job.id, force: smooth.force });
+  }
   else if (a === 'smooth-copy') {
     try { await navigator.clipboard.writeText(el.dataset.value); toast('Copied. Paste it as the distance when you log the run.'); }
     catch (err) { toast(`Copy didn’t work here. The distance is ${el.dataset.value}.`); }
@@ -1781,6 +1916,7 @@ document.addEventListener('click', async e => {
 });
 $('sheet-form').addEventListener('submit', e => { e.preventDefault(); submitSheet(); });
 $('tool-form').addEventListener('submit', e => { e.preventDefault(); submitTool(); });
+document.addEventListener('input', e => { if (e.target.id === 'smooth-pass') smooth.pass = e.target.value; });
 $('smooth-form').addEventListener('submit', e => { e.preventDefault(); startSmooth(false); });
 $('tool-form').addEventListener('input', updateToolPreview);
 $('tool-sheet').addEventListener('close', () => { tool = null; });
@@ -1796,6 +1932,9 @@ $('preview').addEventListener('change', e => { if (e.target.id === 'exclude-past
 document.addEventListener('change', e => {
   if (e.target.id === 'progress-plan') { state.progressId = e.target.value; renderProgress(); }
   if (e.target.name === 'smooth-unit') { smooth.unit = e.target.value; renderSmooth(); }
+  if (e.target.id === 'smooth-force') smooth.force = e.target.checked;
+  if (e.target.id === 'smooth-target') { smooth.target = e.target.value; renderSmooth(); }
+  if (e.target.id === 'smooth-add-type') smooth.addType = e.target.value;
   if (e.target.id === 'restore-file') {
     const f = e.target.files[0];
     if (!f) return;
