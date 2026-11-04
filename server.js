@@ -14,6 +14,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 2 * 1024 * 1024;
 const ID = /^plan-[A-Za-z0-9_-]{1,80}$/;
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+/* The run_smooth service behind the Smooth tab, e.g. http://run-smooth:8000. Optional. */
+const SMOOTHER_URL = (process.env.SMOOTHER_URL || '').replace(/\/+$/, '');
 
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -135,7 +137,37 @@ function readJson(req) {
   });
 }
 
+/* Forwards the Smooth tab's requests to run_smooth. Only these routes pass through. */
+const SMOOTH_ROUTES = [
+  ['GET', /^\/healthz$/],
+  ['POST', /^\/preview$/],
+  ['GET', /^\/jobs\/[A-Za-z0-9_-]{8,40}$/],
+  ['GET', /^\/jobs\/[A-Za-z0-9_-]{8,40}\/(map|pace)\.png$/]
+];
+async function proxySmooth(req, res, sub) {
+  if (!SMOOTH_ROUTES.some(([m, re]) => m === req.method && re.test(sub))) return send(res, 404, { error: 'Not found.' });
+  if (!SMOOTHER_URL) return send(res, 503, { error: 'The smoother isn’t set up on this server.' });
+  const body = req.method === 'POST' ? JSON.stringify(await readJson(req)) : undefined;
+  const upstream = http.request(`${SMOOTHER_URL}${sub}`, {
+    method: req.method,
+    timeout: 15000,
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }
+  }, up => {
+    const type = String(up.headers['content-type'] || '');
+    res.writeHead(up.statusCode, {
+      'Content-Type': type.startsWith('image/png') ? 'image/png' : 'application/json; charset=utf-8',
+      'Cache-Control': up.headers['cache-control'] || 'no-store'
+    });
+    up.pipe(res);
+  });
+  upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
+  upstream.on('error', () => { if (!res.headersSent) send(res, 502, { error: 'The smoother isn’t running.' }); else res.end(); });
+  upstream.end(body);
+  return undefined;
+}
+
 async function handleApi(req, res, pathname) {
+  if (pathname.startsWith('/api/smooth/')) return proxySmooth(req, res, pathname.slice('/api/smooth'.length));
   if (pathname === '/api/plans') {
     if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' });
     return send(res, 200, listPlans());

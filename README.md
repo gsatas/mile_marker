@@ -84,6 +84,17 @@ PUID=$(id -u) PGID=$(id -g) docker compose up -d --build
 
 Without Docker, restart the app or run `sudo systemctl restart mile-marker`.
 
+## Smooth tab (optional)
+
+The Smooth tab previews a Smashrun run with its GPS track corrected by
+[run_smooth](../run_smooth): realistic distance, splits and the matched route. It's a preview
+only; nothing changes on Smashrun. Copy the corrected distance into the run's log yourself.
+
+run_smooth runs as its own container on Mile Marker's Docker network. Start Mile Marker first,
+then follow the web service steps in run_smooth's README. Mile Marker finds it at
+`http://run-smooth:8000`; set `SMOOTHER_URL` to change that. Without it, the rest of the app
+works as usual and the tab says the smoother isn't running.
+
 ## Good to know
 
 - **Access:** There is no login. Anyone who can reach the server's address on your tailnet can see and change your data, so check who you share that machine with.

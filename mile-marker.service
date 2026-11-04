@@ -10,6 +10,8 @@ WorkingDirectory=/opt/mile-marker
 Environment=HOST=127.0.0.1
 Environment=PORT=3000
 Environment=DATA_DIR=/opt/mile-marker/data
+# Optional: the run_smooth service behind the Smooth tab.
+#Environment=SMOOTHER_URL=http://127.0.0.1:8000
 ExecStart=/usr/bin/env node server.js
 Restart=on-failure
 

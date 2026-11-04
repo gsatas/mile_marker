@@ -10,3 +10,6 @@ services:
       - "127.0.0.1:${MILE_MARKER_PORT:-3000}:3000"
     volumes:
       - ./data:/data
+    environment:
+      # The run_smooth service behind the Smooth tab. The tab says so if it isn't running.
+      SMOOTHER_URL: ${SMOOTHER_URL:-http://run-smooth:8000}
