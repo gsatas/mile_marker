@@ -96,6 +96,9 @@ distance, time and link. If you replaced it, that's the smoothed run; if not, th
 offers the workout scheduled on the run's date, a workout already linked to that run (to update
 it after smoothing), or a new unplanned run. Each log can be undone from the message that follows.
 
+When the Smashrun token expires (about every 60 days), the tab says so and shows a box to paste a
+new one, with a link to get it. It needs the passphrase too.
+
 run_smooth runs as its own container on Mile Marker's Docker network. Start Mile Marker first,
 then follow the web service steps in run_smooth's README. Mile Marker finds it at
 `http://run-smooth:8000`; set `SMOOTHER_URL` to change that. Without it, the rest of the app
