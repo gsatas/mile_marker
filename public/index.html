@@ -383,7 +383,7 @@ details.token-box[open] > summary { margin-bottom: 4px; }
       <div class="menu">
         <button class="btn icon-btn menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="menu" aria-label="More">⋯</button>
         <div class="menu-list" id="menu" hidden>
-          <a href="#import" data-nav="import">Import a plan</a>
+          <a href="#settings" data-nav="settings">Settings</a>
         </div>
       </div>
     </div>
@@ -410,7 +410,39 @@ details.token-box[open] > summary { margin-bottom: 4px; }
     <div id="smooth-out" class="smooth-out" aria-live="polite"></div>
     <div id="smooth-token"></div>
   </div>
+  <div id="v-settings" class="import" hidden>
+    <h1>Settings</h1>
+
+    <form class="step" id="about-form">
+      <h2>About you</h2>
+      <p class="muted">Used for the birthday, anniversary and travel achievements on the Stats tab.</p>
+      <fieldset>
+        <legend>Birthday</legend>
+        <div class="two">
+          <label class="field"><span class="small muted">Month</span><select id="bd-month"><option value="">Not set</option></select></label>
+          <label class="field"><span class="small muted">Day</span><select id="bd-day"><option value="">–</option></select></label>
+        </div>
+      </fieldset>
+      <label class="field"><span>Home</span><select id="home-place"></select>
+        <span class="small muted">Runs that start 100 miles or more from here count as travel.</span></label>
+      <label class="field"><span>Home time zone</span><select id="home-tz"></select>
+        <span class="small muted">For Jet Lag: running somewhere else when it’s the middle of the night at home.</span></label>
+      <p class="small muted" id="anniversary-note" hidden></p>
+      <p class="form-error" id="about-error" hidden></p>
+      <div class="actions"><button class="btn primary" type="submit" id="about-save">Save</button></div>
+    </form>
+
+    <section class="step">
+      <h2>Training plan</h2>
+      <p>Bring in a new plan from a CSV. An LLM can convert one for you.</p>
+      <div class="actions"><a class="btn" href="#import">Import a plan</a></div>
+    </section>
+
+    <div id="settings-data"></div>
+  </div>
+
   <div id="v-import" class="import" hidden>
+    <p><a href="#settings" class="small">← Settings</a></p>
     <h1>Import a plan</h1>
     <p id="replace-note" class="notice" hidden></p>
 
@@ -1199,7 +1231,7 @@ function renderProgress() {
   if (el.hidden) return;
   const plan = progressPlan();
   if (!plan) {
-    el.innerHTML = state.ready ? `<div class="empty"><h1>No progress to show yet</h1><p>Import a plan and log a few runs. Your weekly distance, total distance, long runs and consistency will appear here.</p><div class="actions"><a class="btn primary" href="#import">Import a plan</a></div></div>${dataSection()}` : '<p class="muted">Loading your plan…</p>';
+    el.innerHTML = state.ready ? `<div class="empty"><h1>No progress to show yet</h1><p>Import a plan and log a few runs. Your weekly distance, total distance, long runs and consistency will appear here.</p><div class="actions"><a class="btn primary" href="#import">Import a plan</a><a class="btn" href="#settings">Restore a backup</a></div></div>` : '<p class="muted">Loading your plan…</p>';
     return;
   }
   const today = localToday(), rows = weeklySeries(plan, today), s = summarize(plan, today), unit = plan.unit;
@@ -1242,7 +1274,7 @@ function renderProgress() {
       <div class="scroll" tabindex="0" aria-label="Weekly numbers"><table><thead><tr><th>Wk</th><th class="nw">Starts</th><th>Planned</th><th>Run</th><th class="nw">Total planned</th><th class="nw">Total run</th><th class="nw">Long planned</th><th class="nw">Long run</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${esc(r.planWeek ?? '')}</td><td class="nw">${esc(fmtShort(r.mon))}</td><td>${num(r.planned)}</td><td>${r.actual == null ? '' : num(r.actual)}</td><td>${num(r.cumPlanned)}</td><td>${r.cumActual == null ? '' : num(r.cumActual)}</td><td>${r.longPlanned == null ? '' : num(r.longPlanned)}</td><td>${r.longActual == null ? '' : num(r.longActual)}</td></tr>`).join('')}
       </tbody></table></div></details>
-    ${dataSection(plan)}`;
+    `;
   if (!rows.length) return;
   const P = { name: 'Planned', color: '--c-plan' }, R = { name: 'Run', color: '--c-run' };
   drawChart($('chart-weekly'), { rows, kind: 'bars', unit, series: [{ ...P, key: 'planned' }, { ...R, key: 'actual' }] });
@@ -1253,6 +1285,72 @@ let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderProgress, 150); });
 
 /* ---------- Plans and backups ---------- */
+function renderSettingsData() {
+  const el = $('settings-data');
+  if (!el || $('v-settings').hidden) return;
+  el.innerHTML = state.ready ? dataSection(activePlan()) : '';
+}
+
+/* ---------- Settings: About you (saved on the server for run_smooth's achievements) ---------- */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const about = { loaded: false, saving: false };
+function fillDays() {
+  const m = Number($('bd-month').value), keep = $('bd-day').value;
+  const n = m ? new Date(Date.UTC(2024, m, 0)).getUTCDate() : 31;   /* 2024 is a leap year, so Feb 29 is allowed */
+  $('bd-day').innerHTML = `<option value="">–</option>${Array.from({ length: n }, (_, i) => `<option value="${String(i + 1).padStart(2, '0')}">${i + 1}</option>`).join('')}`;
+  if (Number(keep) <= n) $('bd-day').value = keep;
+}
+async function loadAbout() {
+  if (!$('bd-month').options[1]) {
+    $('bd-month').insertAdjacentHTML('beforeend', MONTHS.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join(''));
+    fillDays();
+  }
+  let settings = {}, ach = null;
+  try {
+    const [sr, ar] = await Promise.all([fetch('/api/settings'), fetch('/api/achievements').catch(() => null)]);
+    if (sr.ok) settings = await sr.json();
+    if (ar && ar.ok) ach = await ar.json();
+  } catch (e) { /* show the form empty */ }
+  const [bm, bd] = (settings.birthday || '-').split('-');
+  $('bd-month').value = bm || ''; fillDays(); $('bd-day').value = bd || '';
+  /* Home: the places you've run, from the achievements. Automatic picks the one you run from most. */
+  const places = (ach && ach.places) || [];
+  const auto = ach && ach.home_place && !settings.home_place ? ach.home_place : (places[0] && places[0].place);
+  const opts = places.map(p => `<option value="${esc(p.place)}">${esc(p.place)} (${plural(p.runs, 'run')})</option>`);
+  if (settings.home_place && !places.some(p => p.place === settings.home_place)) opts.push(`<option value="${esc(settings.home_place)}">${esc(settings.home_place)}</option>`);
+  $('home-place').innerHTML = `<option value="">Automatic${auto ? `: ${esc(auto)}` : ''}</option>${opts.join('')}`;
+  $('home-place').value = settings.home_place || '';
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let zones = [];
+  try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { zones = [here]; }
+  const tz = settings.home_tz || here;
+  if (!zones.includes(tz)) zones.unshift(tz);
+  $('home-tz').innerHTML = zones.map(z => `<option value="${esc(z)}">${esc(z.replace(/_/g, ' '))}</option>`).join('');
+  $('home-tz').value = tz;
+  const ann = ach && ach.anniversary;
+  $('anniversary-note').hidden = !ann;
+  if (ann) $('anniversary-note').textContent = `Your anniversary is ${fmtShort(ann)}, the date of your first run of ${ann.slice(0, 4)}.`;
+  about.loaded = true;
+}
+async function saveAbout(e) {
+  e.preventDefault();
+  if (about.saving) return;
+  const m = $('bd-month').value, d = $('bd-day').value;
+  const err = $('about-error');
+  err.hidden = true;
+  if (!!m !== !!d) { err.textContent = 'Choose both the month and the day of your birthday, or neither.'; err.hidden = false; return; }
+  about.saving = true; $('about-save').disabled = true;
+  try {
+    const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ birthday: m ? `${m}-${d}` : null, home_place: $('home-place').value || null, home_tz: $('home-tz').value || null }) });
+    if (!res.ok) throw new Error();
+    toast('Settings saved. Achievements will update.');
+    if (window.MileStats && window.MileStats.refreshAchievements) window.MileStats.refreshAchievements();
+  } catch (x) {
+    err.textContent = 'Your settings couldn’t be saved. Check that Mile Marker is running and try again.'; err.hidden = false;
+  } finally { about.saving = false; $('about-save').disabled = false; }
+}
+
 function dataSection(plan) {
   const rs = state.restore;
   const sorted = [...state.plans].sort((a, b) => (a.status === 'active' ? -1 : 0) - (b.status === 'active' ? -1 : 0) || String(b.created_at).localeCompare(String(a.created_at)));
@@ -1991,9 +2089,10 @@ function renderPlanViews() {
   renderToday();
   renderCalendar();
   renderProgress();
+  renderSettingsData();
   updateReplaceNote();
 }
-const VIEWS = ['training', 'progress', 'stats', 'smooth', 'import'];
+const VIEWS = ['training', 'progress', 'stats', 'smooth', 'settings', 'import'];
 function route() {
   let [v, sub] = (location.hash || '').replace('#', '').split('/');
   /* Old links: Today and Calendar are now one Training page. */
@@ -2006,17 +2105,20 @@ function route() {
   document.querySelectorAll('[data-nav]').forEach(a => {
     if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  $('menu-btn').classList.toggle('current', v === 'import');
+  $('menu-btn').classList.toggle('current', v === 'import' || v === 'settings');
   window.scrollTo(0, 0);
   if (v === 'training') {
     renderToday(); renderCalendar();
     if (toCalendar) { state.scrollToCal = true; renderCalendar(); }
   }
   if (v === 'progress') renderProgress();
+  if (v === 'settings') { renderSettingsData(); loadAbout(); }
   if (v === 'smooth') smoothHealth();
   if (v === 'stats' && window.MileStats) window.MileStats.show(sub);
 }
 function closeMenu() { $('menu').hidden = true; $('menu-btn').setAttribute('aria-expanded', 'false'); }
+$('bd-month').addEventListener('change', fillDays);
+$('about-form').addEventListener('submit', saveAbout);
 $('menu-btn').addEventListener('click', () => {
   const open = $('menu').hidden;
   $('menu').hidden = !open; $('menu-btn').setAttribute('aria-expanded', String(open));
@@ -2055,12 +2157,12 @@ document.addEventListener('click', async e => {
   } else if (a === 'tool-shift' || a === 'tool-race') {
     closeSheet();
     openTool('shift', null, a === 'tool-race' ? { keepRace: false } : {});
-  } else if (a === 'progress-plan') { state.progressId = el.dataset.id; renderProgress(); window.scrollTo(0, 0); }
+  } else if (a === 'progress-plan') { state.progressId = el.dataset.id; location.hash = '#progress'; renderProgress(); window.scrollTo(0, 0); }
   else if (a === 'activate-plan') activatePlan(el.dataset.id);
   else if (a === 'export-json') saveFile(`mile-marker-backup-${localToday()}.json`, backupJson());
   else if (a === 'export-csv') { const p = progressPlan(); if (p) saveFile(`${slug(p.name)}.csv`, planToCsv(p)); }
   else if (a === 'restore-confirm') confirmRestore();
-  else if (a === 'restore-cancel') { state.restore = null; renderProgress(); }
+  else if (a === 'restore-cancel') { state.restore = null; renderSettingsData(); }
   else if (a === 'close-tool') closeTool();
   else if (a === 'smooth-latest') startSmooth(true);
   else if (a === 'smooth-log') logSmoothed();
@@ -2138,8 +2240,8 @@ document.addEventListener('change', e => {
     const f = e.target.files[0];
     if (!f) return;
     const r = new FileReader();
-    r.onload = () => { state.restore = parseBackup(String(r.result)); renderProgress(); };
-    r.onerror = () => { state.restore = { error: 'That file couldn’t be read, so nothing was restored.' }; renderProgress(); };
+    r.onload = () => { state.restore = parseBackup(String(r.result)); renderSettingsData(); };
+    r.onerror = () => { state.restore = { error: 'That file couldn’t be read, so nothing was restored.' }; renderSettingsData(); };
     r.readAsText(f);
   }
 });

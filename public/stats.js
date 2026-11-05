@@ -410,7 +410,8 @@
       status = `<span class="small earned-on">Earned ${when}</span>`;
     }
     const r = ratio(a), prog = progressText(a);
-    const bar = a.next != null && r != null && prog ? `<div class="track" role="img" aria-label="${esc(prog)}"><i style="width:${Math.round(r * 100)}%"></i></div><span class="muted small">${esc(prog)}</span>` : '';
+    const needs = a.needs ? `<span class="muted small">${/Settings/.test(a.needs) ? `${esc(a.needs.replace(/ in Settings\.$/, ''))} in <a href="#settings">Settings</a>.` : esc(a.needs)}</span>` : '';
+    const bar = needs || (a.next != null && r != null && prog ? `<div class="track" role="img" aria-label="${esc(prog)}"><i style="width:${Math.round(r * 100)}%"></i></div><span class="muted small">${esc(prog)}</span>` : '');
     const st8 = steps && steps.get(a);
     const where = st8 && st8.n > 1 ? `<span class="muted small ach-step">Step ${st8.k} of ${st8.n}</span>` : '';
     return `<article class="ach ${got ? 'got' : ''}"><h3>${esc(a.name)}</h3><p class="small">${esc(a.description)}</p>${status}${bar}${where}</article>`;
@@ -735,6 +736,8 @@
       if (st.runId) { loadRun(st.runId); if (!st.index && !st.loading) load(); return; }
       if (!st.loading) load();
       if (!st.sync) checkSync();
-    }
+    },
+    /* Settings changed: fetch achievements again next time they're shown. */
+    refreshAchievements() { st.ach = null; }
   };
 })();
