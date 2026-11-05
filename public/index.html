@@ -251,6 +251,9 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width:
 .chart text.value { fill: var(--fg); font-weight: 600; }
 .tip { position: absolute; z-index: 2; top: 0; pointer-events: none; width: max-content; max-width: 210px; padding: 7px 10px; background: var(--fg); color: var(--bg); border-radius: 5px; font-size: 13px; line-height: 1.4; }
 .tip b { font-weight: 700; display: block; }
+.tip .tip-hint { font-size: 12px; opacity: .75; }
+.chart svg a:focus-visible { outline: none; }
+.chart svg a:focus-visible circle { stroke: var(--accent); stroke-width: 3; }
 details.numbers summary { cursor: pointer; font-weight: 600; color: var(--accent); }
 details.numbers .scroll { margin-top: 10px; }
 .data-section { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 22px; }

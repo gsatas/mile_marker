@@ -149,22 +149,42 @@
     const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= rough);
     return { top: Math.ceil(max / step) * step, step };
   }
-  function attachTip(host, width, items, html) {
+  /* With `open`, each item also opens something: a click opens it straight away; on touch the
+     first tap shows the tooltip and a second tap on the same item opens it. */
+  function attachTip(host, width, items, html, open) {
     const tip = host.querySelector('.tip'), cross = host.querySelector('.cross');
-    const hide = () => { tip.hidden = true; if (cross) cross.setAttribute('visibility', 'hidden'); };
-    const show = e => {
+    let shown = null, before = null, touch = false;
+    const hide = () => { tip.hidden = true; shown = null; host.style.cursor = ''; if (cross) cross.setAttribute('visibility', 'hidden'); };
+    const nearest = e => {
       const box = host.getBoundingClientRect(), px = (e.clientX - box.left) * (width / box.width);
       let best = null;
       items.forEach(it => { if (best === null || Math.abs(it.x - px) < Math.abs(best.x - px)) best = it; });
-      if (!best || Math.abs(best.x - px) > Math.max(24, best.reach || 0)) return hide();
-      tip.innerHTML = html(best);
+      return best && Math.abs(best.x - px) <= Math.max(24, best.reach || 0) ? best : null;
+    };
+    const show = e => {
+      const box = host.getBoundingClientRect(), best = nearest(e);
+      if (!best) return hide();
+      shown = best;
+      if (open) host.style.cursor = 'pointer';
+      tip.innerHTML = html(best) + (open ? `<br><span class="tip-hint">${touch ? 'Tap again to open' : 'Click to open'}</span>` : '');
       tip.hidden = false;
       const scale = box.width / width, cx = best.x * scale, tw = tip.offsetWidth;
       tip.style.left = `${Math.max(0, Math.min(box.width - tw, cx > box.width / 2 ? cx - tw - 12 : cx + 12))}px`;
       tip.style.top = '8px';
       if (cross) { cross.setAttribute('x1', best.x); cross.setAttribute('x2', best.x); cross.setAttribute('visibility', 'visible'); }
     };
-    host.onpointermove = show; host.onpointerdown = show; host.onpointerleave = hide;
+    host.onpointermove = e => { touch = e.pointerType === 'touch'; show(e); };
+    host.onpointerdown = e => { touch = e.pointerType !== 'mouse'; before = shown; show(e); };
+    /* A finger lifting counts as leaving; keep the tooltip so a second tap can open the point. */
+    host.onpointerleave = e => { if (e.pointerType === 'mouse' || !open) hide(); };
+    if (!open) return;
+    host.onclick = e => {
+      const link = e.target.closest('a[data-i]');
+      if (link) e.preventDefault();
+      if (link && e.detail === 0) return open(items[Number(link.dataset.i)]);   // keyboard: Enter on a focused point
+      const best = nearest(e);
+      if (best && (!touch || before === best)) open(best);
+    };
   }
   function drawWeekly(host, rows) {
     const width = Math.max(260, host.clientWidth || 600), height = 220;
@@ -219,15 +239,18 @@
       svg += `<text x="${x}" y="${height - 6}" text-anchor="middle">${esc(fmtDate(iso, { month: 'short', day: 'numeric' }))}</text>`;
     }
     if (pts.length > 1) svg += `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.r.date)} ${Y(p.avg)}`).join('')}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-    pts.forEach(p => {
-      svg += p.r.is_race
+    pts.forEach((p, i) => {
+      const label = `${fmtDate(p.r.date, { weekday: 'short', month: 'short', day: 'numeric' })}, ${two(dist(p.r.distance_m))} ${st.unit} at ${fmtPace(p.pace)}. Open this run`;
+      const dot = p.r.is_race
         ? `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="5" fill="var(--bg)" stroke="var(--c-race)" stroke-width="2.5"/>`
         : `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="4.5" fill="var(--c-run)" stroke="var(--bg)" stroke-width="2"/>`;
+      svg += `<a href="#stats/${p.r.id}" data-i="${i}" aria-label="${esc(label)}">${dot}</a>`;
     });
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
     attachTip(host, width, pts.map(p => ({ x: X(p.r.date), p })), ({ p }) =>
-      `<b>${esc(fmtDate(p.r.date, { weekday: 'short', month: 'short', day: 'numeric' }))}${p.r.is_race ? ' · Race' : ''}</b>${two(dist(p.r.distance_m))} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}`);
+      `<b>${esc(fmtDate(p.r.date, { weekday: 'short', month: 'short', day: 'numeric' }))}${p.r.is_race ? ' · Race' : ''}</b>${two(dist(p.r.distance_m))} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}`,
+      ({ p }) => { location.hash = `stats/${p.r.id}`; });
   }
 
   /* ---------- Page ---------- */
