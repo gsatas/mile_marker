@@ -508,15 +508,15 @@ Plan:</pre>
     </div>
 
     <fieldset id="reason-field" hidden>
-      <legend>Why was it skipped?</legend>
+      <legend>Why was it skipped? Pick any that apply.</legend>
       <div class="seg grid4" id="reason-seg">
-        <label><input type="radio" name="skip_reason" value="sick"><span>Sick</span></label>
-        <label><input type="radio" name="skip_reason" value="sore"><span>Sore</span></label>
-        <label><input type="radio" name="skip_reason" value="injured"><span>Injured</span></label>
-        <label><input type="radio" name="skip_reason" value="tired"><span>Tired</span></label>
-        <label><input type="radio" name="skip_reason" value="busy"><span>Busy</span></label>
-        <label><input type="radio" name="skip_reason" value="weather"><span>Weather</span></label>
-        <label><input type="radio" name="skip_reason" value="other"><span>Other</span></label>
+        <label><input type="checkbox" name="skip_reason" value="sick"><span>Sick</span></label>
+        <label><input type="checkbox" name="skip_reason" value="sore"><span>Sore</span></label>
+        <label><input type="checkbox" name="skip_reason" value="injured"><span>Injured</span></label>
+        <label><input type="checkbox" name="skip_reason" value="tired"><span>Tired</span></label>
+        <label><input type="checkbox" name="skip_reason" value="busy"><span>Busy</span></label>
+        <label><input type="checkbox" name="skip_reason" value="weather"><span>Weather</span></label>
+        <label><input type="checkbox" name="skip_reason" value="other"><span>Other</span></label>
       </div>
     </fieldset>
 
@@ -582,6 +582,8 @@ const fmtShort = iso => fmt(iso, { month: 'short', day: 'numeric' });
 const num = n => { const r = Math.round(n * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1); };
 const SKIP_REASONS = [['sick', 'Sick'], ['sore', 'Sore'], ['injured', 'Injured'], ['tired', 'Tired'], ['busy', 'Busy'], ['weather', 'Weather'], ['other', 'Other']];
 const SKIP_LABEL = Object.fromEntries(SKIP_REASONS);
+/* Reasons in list order. Older entries stored a single skip_reason string. */
+const skipReasons = w => { const v = Array.isArray(w.skip_reasons) ? w.skip_reasons : w.skip_reason ? [w.skip_reason] : []; return SKIP_REASONS.map(([k]) => k).filter(k => v.includes(k)); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -879,7 +881,7 @@ function stampHtml(w, st, unit) {
     return `<div class="stamp done">✓ Done <span>${esc(bits.join(' · '))}</span></div>`;
   }
   if (st === 'skipped') {
-    const why = [SKIP_LABEL[w.skip_reason], w.log_notes].filter(Boolean).join(' · ');
+    const why = [skipReasons(w).map(k => SKIP_LABEL[k]).join(', '), w.log_notes].filter(Boolean).join(' · ');
     return `<div class="stamp skipped">Skipped ${why ? `<span>${esc(why)}</span>` : ''}</div>`;
   }
   return '';
@@ -1089,7 +1091,7 @@ function summarize(plan, today) {
   const scheduled = list(plan).filter(w => w.type !== 'rest' && w.plan_week != null && !w.excluded);
   const count = st => scheduled.filter(w => statusOf(w, today) === st).length;
   const whys = {};
-  scheduled.filter(w => statusOf(w, today) === 'skipped').forEach(w => { const k = SKIP_LABEL[w.skip_reason] ? w.skip_reason : ''; whys[k] = (whys[k] || 0) + 1; });
+  scheduled.filter(w => statusOf(w, today) === 'skipped').forEach(w => { const ks = skipReasons(w); (ks.length ? ks : ['']).forEach(k => { whys[k] = (whys[k] || 0) + 1; }); });
   const done = count('done'), skipped = count('skipped'), missed = count('missed'), upcoming = count('planned');
   const settled = done + skipped + missed;
   const all = list(plan);
@@ -1274,8 +1276,8 @@ function dataSection(plan) {
 }
 const csvCell = v => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function planToCsv(plan) {
-  const cols = ['week', 'day', 'type', 'distance', 'duration_min', 'target', 'notes', 'scheduled_date', 'status', 'actual_distance', 'actual_duration_min', 'effort', 'skip_reason', 'log_notes', 'smashrun_url'];
-  const rows = list(plan).map(w => [w.plan_week, w.plan_day, w.type, w.planned_distance, w.planned_duration_min, w.target, w.notes, w.scheduled_date, w.status, w.actual_distance, w.actual_duration_min, w.effort, w.skip_reason, w.log_notes, w.smashrun_url].map(csvCell).join(','));
+  const cols = ['week', 'day', 'type', 'distance', 'duration_min', 'target', 'notes', 'scheduled_date', 'status', 'actual_distance', 'actual_duration_min', 'effort', 'skip_reasons', 'log_notes', 'smashrun_url'];
+  const rows = list(plan).map(w => [w.plan_week, w.plan_day, w.type, w.planned_distance, w.planned_duration_min, w.target, w.notes, w.scheduled_date, w.status, w.actual_distance, w.actual_duration_min, w.effort, skipReasons(w).join('; '), w.log_notes, w.smashrun_url].map(csvCell).join(','));
   return [cols.join(','), ...rows].join('\n');
 }
 function backupJson() {
@@ -1294,7 +1296,7 @@ function cleanWorkout(w) {
     status: ['planned', 'done', 'skipped'].includes(w.status) ? w.status : 'planned', excluded: w.excluded === true,
     actual_distance: n(w.actual_distance), actual_duration_min: n(w.actual_duration_min),
     effort: [1, 2, 3, 4, 5].includes(w.effort) ? w.effort : null, log_notes: str(w.log_notes), smashrun_url: str(w.smashrun_url),
-    skip_reason: w.status === 'skipped' && SKIP_LABEL[w.skip_reason] ? w.skip_reason : null
+    skip_reasons: w.status === 'skipped' ? skipReasons(w) : []
   };
   if (w.deleted === true) clean.deleted = true;
   return clean;
@@ -1452,7 +1454,7 @@ function openLog(wid) {
   $('f-dist').value = distVal ?? '';
   $('f-dur').value = durVal ?? '';
   setEffort(w.effort);
-  setReason(w.status === 'skipped' ? w.skip_reason : null);
+  setReasons(w.status === 'skipped' ? skipReasons(w) : []);
   $('f-notes').value = w.log_notes || '';
   $('f-link').value = w.smashrun_url || '';
   $('sheet-delete').hidden = w.plan_week != null;
@@ -1478,8 +1480,8 @@ function openAdd(date) {
   syncSheet();
   openSheet();
 }
-function setReason(v) {
-  document.querySelectorAll('input[name=skip_reason]').forEach(r => { r.checked = r.value === v; });
+function setReasons(v) {
+  document.querySelectorAll('input[name=skip_reason]').forEach(r => { r.checked = v.includes(r.value); });
 }
 function setEffort(v) {
   document.querySelectorAll('input[name=effort]').forEach(r => { r.checked = Number(r.value) === v; });
@@ -1523,9 +1525,9 @@ function submitSheet() {
     if (link && !/^https:\/\/\S+$/i.test(link)) return formError('The Smashrun link should start with https://.');
   }
   const effortEl = document.querySelector('input[name=effort]:checked');
-  const fields = { status: st, actual_distance: null, actual_duration_min: null, effort: null, skip_reason: null, log_notes: '', smashrun_url: '' };
+  const fields = { status: st, actual_distance: null, actual_duration_min: null, effort: null, skip_reasons: [], skip_reason: null, log_notes: '', smashrun_url: '' };
   if (st === 'done') Object.assign(fields, { actual_distance: dist, actual_duration_min: dur === null ? null : Math.round(dur), effort: effortEl ? Number(effortEl.value) : null, log_notes: $('f-notes').value.trim(), smashrun_url: link });
-  if (st === 'skipped') Object.assign(fields, { skip_reason: document.querySelector('input[name=skip_reason]:checked')?.value || null, log_notes: $('f-notes').value.trim() });
+  if (st === 'skipped') Object.assign(fields, { skip_reasons: [...document.querySelectorAll('input[name=skip_reason]:checked')].map(r => r.value), log_notes: $('f-notes').value.trim() });
   if (sh.mode === 'add') {
     const date = $('add-date').value;
     if (!date) return formError('Choose a date for this run.');
@@ -2124,11 +2126,6 @@ $('sheet').addEventListener('close', () => {
 });
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
 document.querySelectorAll('input[name=status]').forEach(r => r.addEventListener('change', syncSheet));
-/* A second tap on the chosen reason clears it. */
-document.querySelectorAll('input[name=skip_reason]').forEach(r => {
-  r.addEventListener('pointerdown', () => { r.dataset.was = r.checked ? '1' : ''; });
-  r.addEventListener('click', () => { if (r.dataset.was) r.checked = false; r.dataset.was = ''; });
-});
 ['csv', 'plan-name', 'race-date', 'unit'].forEach(id => $(id).addEventListener('input', renderPreview));
 $('preview').addEventListener('change', e => { if (e.target.id === 'exclude-past') excludeChoice = e.target.checked; });
 document.addEventListener('change', e => {
