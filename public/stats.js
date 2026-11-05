@@ -379,7 +379,26 @@
     if (a.lower) return a.value == null ? `Needs under ${clock(a.next)}` : `Best ${clock(a.value)} · needs under ${clock(a.next)}`;
     return `${amount(a.value || 0, a.unit)} of ${amount(a.next, a.unit)}`;
   }
-  function achCard(a) {
+  /* Series (one achievement implies the smaller ones): keep the highest earned and the next to go.
+     Returns the achievements to show and, for each shown one in a series, its step. */
+  function collapse(list) {
+    const bySeries = new Map(), keep = new Set(), step = new Map();
+    list.forEach((a, i) => {
+      if (!a.series) { keep.add(a); return; }
+      if (!bySeries.has(a.series)) bySeries.set(a.series, []);
+      bySeries.get(a.series).push({ a, i });
+    });
+    bySeries.forEach(members => {
+      members.sort((x, y) => (x.a.lower ? y.a.first - x.a.first : x.a.first - y.a.first) || x.i - y.i);
+      const done = m => m.a.earned.length && m.a.next == null;
+      let last = -1;
+      members.forEach((m, k) => { if (done(m)) last = k; });
+      const next = members.findIndex(m => !done(m));
+      [last, next].forEach(k => { if (k >= 0) { keep.add(members[k].a); step.set(members[k].a, { k: k + 1, n: members.length }); } });
+    });
+    return { keep, step };
+  }
+  function achCard(a, steps) {
     const got = a.earned.length > 0, last = got ? lastEarned(a) : null, levels = a.levels.length;
     const when = last ? `<a href="#stats/${last.run}">${esc(fmtDate(last.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>` : '';
     let status = '';
@@ -391,7 +410,9 @@
     }
     const r = ratio(a), prog = progressText(a);
     const bar = a.next != null && r != null && prog ? `<div class="track" role="img" aria-label="${esc(prog)}"><i style="width:${Math.round(r * 100)}%"></i></div><span class="muted small">${esc(prog)}</span>` : '';
-    return `<article class="ach ${got ? 'got' : ''}"><h3>${esc(a.name)}</h3><p class="small">${esc(a.description)}</p>${status}${bar}</article>`;
+    const st8 = steps && steps.get(a);
+    const where = st8 && st8.n > 1 ? `<span class="muted small ach-step">Step ${st8.k} of ${st8.n}</span>` : '';
+    return `<article class="ach ${got ? 'got' : ''}"><h3>${esc(a.name)}</h3><p class="small">${esc(a.description)}</p>${status}${bar}${where}</article>`;
   }
   function achSummary() {
     if (st.achError) return `<section class="ach-summary"><h2>Achievements</h2><p class="muted small">${esc(st.achError)}</p></section>`;
@@ -399,15 +420,17 @@
     const list = achList(), got = list.filter(a => a.earned.length);
     const recent = [...got].sort((a, b) => lastEarned(b).date.localeCompare(lastEarned(a).date) || a.name.localeCompare(b.name)).slice(0, 4);
     return `<section class="ach-summary"><div class="runs-head"><h2>Achievements</h2><span class="muted small">${got.length} of ${list.length} earned</span><a class="go" href="#stats/achievements">See all →</a></div>
-      ${recent.length ? `<div class="ach-grid">${recent.map(achCard).join('')}</div>` : '<p class="muted">None yet. They’ll appear here as you run.</p>'}</section>`;
+      ${recent.length ? `<div class="ach-grid">${recent.map(a => achCard(a)).join('')}</div>` : '<p class="muted">None yet. They’ll appear here as you run.</p>'}</section>`;
   }
   function renderAchievements(root) {
     const back = '<a class="back" href="#stats">← Stats</a>';
     if (!st.ach) { root.innerHTML = `${back}${st.achError ? `<p class="notice" role="alert">${esc(st.achError)}</p>` : '<p class="muted">Loading achievements…</p>'}`; return; }
     const list = achList(), got = list.filter(a => a.earned.length), f = st.achFilter;
-    const shown = list.filter(a => f === 'all' || (f === 'earned' ? a.earned.length : !a.earned.length || (a.levels.length && a.next != null)));
+    const { keep, step } = collapse(list);
+    const shown = list.filter(a => (f === 'earned' || keep.has(a)) && (f === 'all' || (f === 'earned' ? a.earned.length : !a.earned.length || (a.levels.length && a.next != null))));
+    const card = a => achCard(a, step);
     const recent = [...got].sort((a, b) => lastEarned(b).date.localeCompare(lastEarned(a).date)).slice(0, 6);
-    const near = list.filter(a => ratio(a) != null && ratio(a) > 0 && ratio(a) < 1).sort((a, b) => ratio(b) - ratio(a)).slice(0, 6);
+    const near = list.filter(a => keep.has(a) && ratio(a) != null && ratio(a) > 0 && ratio(a) < 1).sort((a, b) => ratio(b) - ratio(a)).slice(0, 6);
     const groups = [];
     shown.forEach(a => { let g = groups.find(x => x.name === a.group); if (!g) groups.push(g = { name: a.group, items: [] }); g.items.push(a); });
     /* Within a group: earned first (in catalog order), then the rest by how close they are,
@@ -420,11 +443,11 @@
     root.innerHTML = `${back}
       <div class="runstats-head"><div><h1>Achievements</h1><p class="muted">${got.length} of ${list.length} earned, from ${plural(st.ach.runs, 'run')}${since ? ` since ${esc(since)}` : ''}.</p></div>
         <div class="seg ach-seg" role="radiogroup" aria-label="Show">${seg}</div></div>
-      ${f === 'all' && recent.length ? `<section class="ach-block"><h2>Recently earned</h2><div class="ach-grid">${recent.map(achCard).join('')}</div></section>` : ''}
-      ${f !== 'earned' && near.length ? `<section class="ach-block"><h2>Nearly there</h2><div class="ach-grid">${near.map(achCard).join('')}</div></section>` : ''}
+      ${f === 'all' && recent.length ? `<section class="ach-block"><h2>Recently earned</h2><div class="ach-grid">${recent.map(a => achCard(a)).join('')}</div></section>` : ''}
+      ${f !== 'earned' && near.length ? `<section class="ach-block"><h2>Nearly there</h2><div class="ach-grid">${near.map(card).join('')}</div></section>` : ''}
       ${groups.map(g => {
         const all = list.filter(a => a.group === g.name);
-        return `<section class="ach-block"><div class="runs-head"><h2>${esc(g.name)}</h2><span class="muted small">${all.filter(a => a.earned.length).length} of ${all.length}</span></div><div class="ach-grid">${g.items.map(achCard).join('')}</div></section>`;
+        return `<section class="ach-block"><div class="runs-head"><h2>${esc(g.name)}</h2><span class="muted small">${all.filter(a => a.earned.length).length} of ${all.length}</span></div><div class="ach-grid">${g.items.map(card).join('')}</div></section>`;
       }).join('') || '<p class="muted">Nothing here yet.</p>'}
       ${later.length ? `<details class="numbers"><summary>${plural(later.length, 'more achievement')} coming later</summary>
         <ul class="later-list">${later.map(a => `<li><strong>${esc(a.name)}</strong> · ${esc(a.description)} <span class="muted small">(needs ${esc(a.needs)})</span></li>`).join('')}</ul></details>` : ''}`;
