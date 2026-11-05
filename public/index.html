@@ -115,9 +115,23 @@ main { padding-block: 24px 48px; }
 .row-btn strong { font-weight: 600; }
 .row-btn .go { color: var(--accent); font-weight: 600; white-space: nowrap; }
 
+/* Training: today's workout, then the calendar */
+.training { display: grid; gap: 36px; }
+.training-cal { scroll-margin-top: 72px; }
+.training-cal:not(:empty) { border-top: 1px solid var(--line); padding-top: 28px; }
+.earlier { margin-bottom: 14px; }
+/* Menu: things used now and then, like importing a plan */
+.top-right { display: flex; align-items: center; gap: 10px; }
+.menu { position: relative; }
+.menu-btn { min-height: 40px; width: 40px; border-color: transparent; background: transparent; color: var(--muted); font-size: 22px; }
+.menu-btn[aria-expanded="true"], .menu-btn.current { background: var(--sunk); color: var(--fg); }
+.menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 8; min-width: 190px; padding: 6px; display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.menu-list a { padding: 10px 12px; border-radius: 5px; color: var(--fg); text-decoration: none; font-weight: 600; }
+.menu-list a:hover, .menu-list a[aria-current="page"] { background: var(--sunk); }
+
 /* Calendar */
 .cal-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-.cal-head h1 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; }
+.cal-head h2 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; }
 .cal-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .icon-btn { width: 44px; padding: 0; font-size: 20px; }
 .month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) 92px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); }
@@ -315,22 +329,30 @@ details.token-box[open] > summary { margin-bottom: 4px; }
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#today">Mile Marker</a>
-    <nav class="tabs" aria-label="Views">
-      <a href="#today" data-nav="today">Today</a>
-      <a href="#calendar" data-nav="calendar">Calendar</a>
-      <a href="#progress" data-nav="progress">Progress</a>
-      <a href="#stats" data-nav="stats">Stats</a>
-      <a href="#smooth" data-nav="smooth">Smooth</a>
-      <a href="#import" data-nav="import">Import</a>
-    </nav>
+    <a class="brand" href="#training">Mile Marker</a>
+    <div class="top-right">
+      <nav class="tabs" aria-label="Views">
+        <a href="#training" data-nav="training">Training</a>
+        <a href="#progress" data-nav="progress">Progress</a>
+        <a href="#stats" data-nav="stats">Stats</a>
+        <a href="#smooth" data-nav="smooth">Smooth</a>
+      </nav>
+      <div class="menu">
+        <button class="btn icon-btn menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="menu" aria-label="More">⋯</button>
+        <div class="menu-list" id="menu" hidden>
+          <a href="#import" data-nav="import">Import a plan</a>
+        </div>
+      </div>
+    </div>
   </div>
 </header>
 
 <main class="wrap">
   <div id="status-note" class="notice" hidden></div>
-  <div id="v-today"><p class="muted">Loading your plan…</p></div>
-  <div id="v-calendar" hidden></div>
+  <div id="v-training" class="training">
+    <div id="v-today"><p class="muted">Loading your plan…</p></div>
+    <section id="v-calendar" class="training-cal" aria-label="Calendar"></section>
+  </div>
   <div id="v-progress" class="progress" hidden></div>
   <div id="v-stats" class="runstats" hidden></div>
   <div id="v-smooth" class="smooth" hidden>
@@ -651,7 +673,7 @@ function sampleCsv() {
 }
 
 /* ---------- Storage ---------- */
-const state = { plans: [], ready: false, memoryOnly: false, colRef: null, view: 'today', calMonth: null, sheet: null, imported: null };
+const state = { plans: [], ready: false, memoryOnly: false, colRef: null, view: 'training', calMonth: null, agendaPast: false, sheet: null, imported: null };
 const $ = id => document.getElementById(id);
 let writes = Promise.resolve();
 
@@ -933,7 +955,11 @@ function renderAgenda(plan, all, today) {
   const end = monday(all.reduce((a, w) => (w.scheduled_date > a ? w.scheduled_date : a), plan.race_date));
   let html = '';
   const currentMon = monday(today);
+  /* Under Today, the list starts at this week; past weeks are one tap away. */
+  const cutoff = currentMon < end ? currentMon : end;
+  const earlier = cutoff > start ? Math.round(daysBetween(start, cutoff) / 7) : 0;
   for (let mon = start; mon <= end; mon = addDays(mon, 7)) {
+    if (mon < cutoff && !state.agendaPast) continue;
     const t = weekTotals(all, mon);
     const pct = t.planned ? Math.min(100, t.actual / t.planned * 100) : 0;
     let days = '';
@@ -946,7 +972,8 @@ function renderAgenda(plan, all, today) {
       <div class="a-head"><div><strong>${t.planWeek ? `Week ${esc(t.planWeek)}` : 'Off plan'}</strong><span class="muted small">${esc(fmtShort(mon))} to ${esc(fmtShort(addDays(mon, 6)))}</span></div>
       <div><span class="small">${num(t.actual)} of ${num(t.planned)} ${esc(plan.unit)}</span></div><div class="track"><i style="width:${pct}%"></i></div></div>${days}</section>`;
   }
-  return `<div class="agenda">${html}</div>
+  const toggle = earlier ? `<div class="earlier"><button class="link" data-action="agenda-past">${state.agendaPast ? 'Hide earlier weeks' : `Show ${plural(earlier, 'earlier week')}`}</button></div>` : '';
+  return `${toggle}<div class="agenda">${html}</div>
     <div class="legend"><span>✓ done</span><span>– skipped</span><span>! not logged</span><span>↷ moved</span></div>`;
 }
 function defaultMonth(plan, all, today) {
@@ -958,24 +985,21 @@ function renderCalendar() {
   const el = $('v-calendar');
   const plan = activePlan();
   if (!plan) {
-    el.innerHTML = state.ready ? `<div class="empty"><h1>No plan on the calendar yet</h1><p>Import a plan and its workouts will appear here, dated from your race day.</p><div class="actions"><a class="btn primary" href="#import">Import a plan</a></div></div>` : '<p class="muted">Loading your plan…</p>';
+    el.innerHTML = '';
     return;
   }
   const today = localToday(), all = list(plan);
   if (wide.matches) {
     if (!state.calMonth) state.calMonth = defaultMonth(plan, all, today);
     const [y, m] = state.calMonth.split('-').map(Number);
-    el.innerHTML = `${undoBar(plan)}<div class="cal-head"><h1>${esc(fmt(`${y}-${pad(m)}-01`, { month: 'long', year: 'numeric' }))}</h1>
+    el.innerHTML = `${undoBar(plan)}<div class="cal-head"><h2>${esc(fmt(`${y}-${pad(m)}-01`, { month: 'long', year: 'numeric' }))}</h2>
       <div class="cal-tools">${scheduleTools}<button class="btn icon-btn" data-action="month" data-delta="-1" aria-label="Previous month">‹</button><button class="btn" data-action="month-today">This month</button><button class="btn icon-btn" data-action="month" data-delta="1" aria-label="Next month">›</button></div></div>
       ${renderMonth(plan, all, today)}`;
   } else {
-    el.innerHTML = `${undoBar(plan)}<div class="cal-head"><h1>${esc(plan.name)}</h1><div class="cal-tools"><button class="btn" data-action="add-run" data-date="${today}">Add a run</button>${scheduleTools}</div></div>${renderAgenda(plan, all, today)}`;
+    el.innerHTML = `${undoBar(plan)}<div class="cal-head"><h2>Calendar</h2><div class="cal-tools">${scheduleTools}</div></div>${renderAgenda(plan, all, today)}`;
   }
-}
-function scrollToCurrentWeek() {
-  if (wide.matches) return;
-  const cur = document.querySelector('.a-week[data-current]');
-  if (cur) cur.scrollIntoView({ block: 'start' });
+  /* An old #calendar link: scroll once the plan has loaded and the calendar is drawn. */
+  if (state.scrollToCal && !el.closest('[hidden]')) { state.scrollToCal = false; el.scrollIntoView({ block: 'start' }); }
 }
 
 /* ---------- Progress: figures ---------- */
@@ -1335,7 +1359,7 @@ function confirmImport() {
   $('csv-file').value = '';
   state.calMonth = null;
   renderPreview();
-  location.hash = 'today';
+  location.hash = 'training';
   renderPlanViews();
   toast(`Imported ${plan.name}.`);
 }
@@ -1897,21 +1921,37 @@ function renderPlanViews() {
   renderProgress();
   updateReplaceNote();
 }
+const VIEWS = ['training', 'progress', 'stats', 'smooth', 'import'];
 function route() {
   let v = (location.hash || '').replace('#', '');
-  if (!['today', 'calendar', 'progress', 'stats', 'smooth', 'import'].includes(v)) v = 'today';
+  /* Old links: Today and Calendar are now one Training page. */
+  const toCalendar = v === 'calendar';
+  if (v === 'today' || v === 'calendar') { v = 'training'; history.replaceState(null, '', '#training'); }
+  if (!VIEWS.includes(v)) v = 'training';
   state.view = v;
-  ['today', 'calendar', 'progress', 'stats', 'smooth', 'import'].forEach(n => { $('v-' + n).hidden = n !== v; });
+  closeMenu();
+  VIEWS.forEach(n => { $('v-' + n).hidden = n !== v; });
   document.querySelectorAll('[data-nav]').forEach(a => {
     if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  $('menu-btn').classList.toggle('current', v === 'import');
   window.scrollTo(0, 0);
-  if (v === 'calendar') { renderCalendar(); scrollToCurrentWeek(); }
-  if (v === 'today') renderToday();
+  if (v === 'training') {
+    renderToday(); renderCalendar();
+    if (toCalendar) { state.scrollToCal = true; renderCalendar(); }
+  }
   if (v === 'progress') renderProgress();
   if (v === 'smooth') smoothHealth();
   if (v === 'stats' && window.MileStats) window.MileStats.show();
 }
+function closeMenu() { $('menu').hidden = true; $('menu-btn').setAttribute('aria-expanded', 'false'); }
+$('menu-btn').addEventListener('click', () => {
+  const open = $('menu').hidden;
+  $('menu').hidden = !open; $('menu-btn').setAttribute('aria-expanded', String(open));
+  if (open) $('menu').querySelector('a').focus();
+});
+document.addEventListener('click', e => { if (!e.target.closest('.menu')) closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { closeMenu(); $('menu-btn').focus(); } });
 function fillSample() {
   $('csv').value = sampleCsv();
   if (!$('plan-name').value) $('plan-name').value = 'Example Half Marathon';
@@ -1982,7 +2022,8 @@ document.addEventListener('click', async e => {
       state.calMonth = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
     }
     renderCalendar();
-  } else if (a === 'try-sample') { location.hash = 'import'; fillSample(); }
+  } else if (a === 'agenda-past') { state.agendaPast = !state.agendaPast; renderCalendar(); }
+  else if (a === 'try-sample') { location.hash = 'import'; fillSample(); }
   else if (a === 'use-sample') fillSample();
   else if (a === 'confirm-import') confirmImport();
   else if (a === 'copy-prompt') {
