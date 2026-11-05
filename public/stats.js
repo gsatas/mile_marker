@@ -710,9 +710,9 @@
          layers don't stack inside it. */
       g.innerHTML = `<defs>
           <clipPath id="st-in"><rect width="${width}" height="${height}"/></clipPath>
-          <filter id="st-blur" ${outer} filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="${H / 3}"/></filter>
+          <filter id="st-blur" ${outer} filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="${H / 5}"/></filter>
           <mask id="st-fade" maskUnits="userSpaceOnUse" ${outer}>
-            <rect width="${width}" height="${height}" fill="#fff" filter="url(#st-blur)"/>
+            <rect x="${-H / 2}" y="${-H / 2}" width="${width + H}" height="${height + H}" fill="#fff" filter="url(#st-blur)"/>
             <rect width="${width}" height="${height}" fill="#000"/>
           </mask></defs>
         <g class="st-halo" mask="url(#st-fade)">${paths}</g>
