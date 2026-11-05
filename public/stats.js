@@ -389,7 +389,8 @@
       bySeries.get(a.series).push({ a, i });
     });
     bySeries.forEach(members => {
-      members.sort((x, y) => (x.a.lower ? y.a.first - x.a.first : x.a.first - y.a.first) || x.i - y.i);
+      members.sort((x, y) => (x.a.series_step != null && y.a.series_step != null ? x.a.series_step - y.a.series_step
+        : x.a.lower ? y.a.first - x.a.first : x.a.first - y.a.first) || x.i - y.i);
       const done = m => m.a.earned.length && m.a.next == null;
       let last = -1;
       members.forEach((m, k) => { if (done(m)) last = k; });
