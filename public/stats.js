@@ -410,6 +410,10 @@
     const near = list.filter(a => ratio(a) != null && ratio(a) > 0 && ratio(a) < 1).sort((a, b) => ratio(b) - ratio(a)).slice(0, 6);
     const groups = [];
     shown.forEach(a => { let g = groups.find(x => x.name === a.group); if (!g) groups.push(g = { name: a.group, items: [] }); g.items.push(a); });
+    /* Within a group: earned first (in catalog order), then the rest by how close they are,
+       with ones that have nothing to measure last. */
+    const rank = a => (a.earned.length ? 2 : ratio(a) == null ? -1 : ratio(a));
+    groups.forEach(g => { g.items = g.items.map((a, i) => ({ a, i })).sort((x, y) => rank(y.a) - rank(x.a) || x.i - y.i).map(x => x.a); });
     const seg = [['all', 'All'], ['earned', 'Earned'], ['todo', 'To go']].map(([v, l]) => `<label><input type="radio" name="ach-filter" value="${v}" ${f === v ? 'checked' : ''}><span>${l}</span></label>`).join('');
     const since = st.ach.since ? fmtDate(st.ach.since, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
     const later = st.ach.later || [];
