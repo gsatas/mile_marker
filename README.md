@@ -110,12 +110,13 @@ works as usual and the tab says the smoother isn't running.
 
 The Stats tab shows your Smashrun runs from a copy kept on this server by
 [run_smooth](../run_smooth): this week, month and year against the same stretch before, weekly
-distance, pace over time and a sortable list of runs. It's separate from your plan and never
-changes it.
+distance, pace over time and a sortable list of runs. Tap a run for its own page: splits, the
+route drawn from its GPS track, and pace, elevation and cadence along the run. It's separate
+from your plan and never changes it.
 
 Tap **Sync now** to copy new runs. Syncing only reads from Smashrun. It copies runs since
 `SYNC_SINCE` in run_smooth's `docker-compose.yml`. The mi/km switch is remembered on each device.
-Mile Marker forwards `/api/runs`, `/api/runs/<id>` and `/api/runs/sync` to run_smooth; see "Run
+Mile Marker forwards `/api/runs`, `/api/runs/<id>`, `/api/runs/<id>/original` and `/api/runs/sync` to run_smooth; see "Run
 copy" in its README.
 
 ## Good to know

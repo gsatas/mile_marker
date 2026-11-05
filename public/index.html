@@ -300,6 +300,20 @@ details.numbers .scroll { margin-top: 10px; }
 }
 /* Phones show date, distance, time and pace; climb and temperature need a wider screen. */
 @media (max-width: 479px) { .run-table .wide { display: none; } }
+/* One run (#stats/<id>) */
+.back { font-weight: 600; text-decoration: none; justify-self: start; }
+.run-facts { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.run-facts .stat strong { font-size: clamp(34px, 7vw, 48px); }
+.run-grid { display: grid; gap: 28px 32px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .run-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; } }
+.route { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.split-table { max-height: 460px; }
+.split-table td.n, .split-table th.n { text-align: right; }
+.split-table tr.best td { color: var(--accent); font-weight: 700; }
+.run-tracks { display: grid; gap: 14px; }
+.run-tracks .small-h { font: 800 18px/1.1 var(--display); text-transform: uppercase; letter-spacing: .03em; }
+.readout { position: sticky; top: 60px; z-index: 3; padding: 9px 12px; background: var(--sunk); border-radius: 6px; font-weight: 600; font-size: 15px; }
+@media (max-width: 759px) { .readout { top: 58px; } .run-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Smooth */
 .smooth { display: grid; gap: 22px; max-width: 900px; }
 .smooth h1 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; }
@@ -1923,7 +1937,7 @@ function renderPlanViews() {
 }
 const VIEWS = ['training', 'progress', 'stats', 'smooth', 'import'];
 function route() {
-  let v = (location.hash || '').replace('#', '');
+  let [v, sub] = (location.hash || '').replace('#', '').split('/');
   /* Old links: Today and Calendar are now one Training page. */
   const toCalendar = v === 'calendar';
   if (v === 'today' || v === 'calendar') { v = 'training'; history.replaceState(null, '', '#training'); }
@@ -1942,7 +1956,7 @@ function route() {
   }
   if (v === 'progress') renderProgress();
   if (v === 'smooth') smoothHealth();
-  if (v === 'stats' && window.MileStats) window.MileStats.show();
+  if (v === 'stats' && window.MileStats) window.MileStats.show(sub);
 }
 function closeMenu() { $('menu').hidden = true; $('menu-btn').setAttribute('aria-expanded', 'false'); }
 $('menu-btn').addEventListener('click', () => {

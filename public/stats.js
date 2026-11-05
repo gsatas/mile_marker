@@ -10,7 +10,7 @@
   const st = {
     index: null, loadError: '', loading: false,
     sync: null, syncError: '', tokenExpired: false, syncNote: '', timer: null,
-    unit: readUnit(), sort: { key: 'start', dir: -1 }
+    unit: readUnit(), sort: { key: 'start', dir: -1 }, runId: null
   };
 
   /* ---------- Helpers (own copies, so this file stands alone) ---------- */
@@ -89,6 +89,7 @@
         st.tokenExpired = !!job.token_expired;
       } else if (job.result) {
         st.syncNote = syncSummary(job.result);
+        details.clear();
       }
       await load();
     }, 900);
@@ -266,7 +267,6 @@
       if (x == null) return 1; if (y == null) return -1;
       return (x < y ? -1 : x > y ? 1 : 0) * dir;
     });
-    const user = st.index && st.index.user_name;
     const th = c => {
       const on = c.key === st.sort.key;
       return `<th class="${c.num ? 'n' : ''}${c.wide ? ' wide' : ''}" aria-sort="${on ? (dir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" data-sort="${c.key}">${esc(typeof c.label === 'function' ? c.label() : c.label)}${on ? (dir > 0 ? ' ↑' : ' ↓') : ''}</button></th>`;
@@ -274,7 +274,7 @@
     const rows = sorted.map(r => {
       const tags = `${r.is_race ? '<span class="tag">Race</span>' : ''}${r.smoothed ? '<span class="tag">Smoothed</span>' : ''}${r.is_treadmill ? '<span class="tag">Treadmill</span>' : ''}`;
       const date = esc(fmtDate(r.date, { weekday: 'short', month: 'short', day: 'numeric' }));
-      const link = user ? `<a href="https://smashrun.com/${encodeURIComponent(user)}/run/${r.id}" target="_blank" rel="noopener">${date}</a>` : date;
+      const link = `<a href="#stats/${r.id}">${date}</a>`;
       return `<tr><td class="nw date">${link}${tags ? `<span class="tags">${tags}</span>` : ''}</td><td class="n">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td>
         <td class="n">${fmtPace(paceOf(r.duration_s, r.distance_m))}</td><td class="n wide">${fmtElev(r.elevation_gain_m)}</td><td class="n wide">${fmtTemp(r.temperature_c)}</td></tr>`;
     }).join('');
@@ -284,6 +284,7 @@
   function render() {
     const root = el();
     if (!root || root.hidden) return;
+    if (st.runId) return renderRun(root, st.runId);
     if (!st.index) {
       root.innerHTML = st.loadError
         ? `${head()}<p class="notice" role="alert">${esc(st.loadError)} The Stats tab needs the run_smooth service, which keeps the copy of your runs.</p>`
@@ -315,6 +316,253 @@
     drawPace(document.getElementById('stats-pace'), list);
   }
 
+  /* ---------- One run: #stats/<id> ---------- */
+  const details = new Map();   // id -> { activity, original, error }
+  async function loadRun(id) {
+    if (details.has(id)) return;
+    details.set(id, { loading: true });
+    let entry;
+    try {
+      const activity = await api(`runs/${id}`);
+      entry = { activity };
+      if (/^smoothrun-\d+-/.test(activity.externalId || '')) {
+        try { entry.original = await api(`runs/${id}/original`); } catch (e) { entry.original = null; }
+      }
+    } catch (e) { entry = { error: e.message }; }
+    details.set(id, entry);
+    render();
+  }
+
+  /* The recorded series, with moving time: Smashrun's pauseIndexes mark the gap just before
+     each listed point, and leaving those gaps out gives its moving time. */
+  function seriesOf(a) {
+    const keys = a.recordingKeys || [], vals = a.recordingValues || [];
+    const get = k => (keys.includes(k) ? vals[keys.indexOf(k)] : null);
+    const clockS = get('clock'), distKm = get('distance');
+    if (!clockS || !distKm) return null;
+    const n = clockS.length, pauses = new Set(a.pauseIndexes || []);
+    const t = new Array(n), d = new Array(n);
+    let best = 0;
+    for (let i = 0; i < n; i++) {
+      t[i] = i === 0 ? 0 : t[i - 1] + (pauses.has(i) ? 0 : Math.max(0, (clockS[i] ?? clockS[i - 1]) - (clockS[i - 1] ?? 0)));
+      const v = distKm[i];
+      if (v != null && v * 1000 > best) best = v * 1000;
+      d[i] = best;
+    }
+    const clean = (arr, ok) => (arr ? arr.map(v => (v != null && ok(v) ? v : null)) : null);
+    const lat = get('latitude'), lon = get('longitude');
+    const good = i => lat && lat[i] != null && lon[i] != null && !(lat[i] === -1 && lon[i] === -1) && !(lat[i] === 0 && lon[i] === 0) && Math.abs(lat[i]) <= 90 && Math.abs(lon[i]) <= 180;
+    return {
+      n, t, d, total: d[n - 1],
+      lat: lat ? lat.map((v, i) => (good(i) ? v : null)) : null,
+      lon: lon ? lon.map((v, i) => (good(i) ? v : null)) : null,
+      elev: a.isBadElevation ? null : clean(get('elevation'), () => true),
+      cad: clean(get('cadence'), v => v > 40 && v < 130),            // strides/min; below 40 means walking or stopped
+      hr: a.isBadHR ? null : clean(get('heartRate'), v => v > 30 && v < 240)
+    };
+  }
+  /* Index of the last point at or before distance x (binary search on the running distance). */
+  function at(d, x) {
+    let lo = 0, hi = d.length - 1;
+    if (x <= d[0]) return 0;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (d[mid] <= x) lo = mid; else hi = mid; }
+    return lo;
+  }
+  function interp(s, arr, x) {
+    const i = at(s.d, x), j = Math.min(s.n - 1, i + 1);
+    const span = s.d[j] - s.d[i], f = span > 0 ? (x - s.d[i]) / span : 0;
+    const a = arr[i], b = arr[j];
+    if (a == null && b == null) {
+      for (let k = 1; k < 40; k++) { if (arr[i - k] != null) return arr[i - k]; if (arr[j + k] != null) return arr[j + k]; }
+      return null;
+    }
+    if (a == null) return b; if (b == null) return a;
+    return a + (b - a) * f;
+  }
+  const timeAt = (s, x) => interp(s, s.t, x);
+  function splitsOf(s) {
+    const U = unitM(), out = [];
+    for (let k = 0; k * U < s.total - 1; k++) {
+      const from = k * U, to = Math.min((k + 1) * U, s.total), frac = (to - from) / U;
+      if (frac < 0.03) break;
+      const secs = timeAt(s, to) - timeAt(s, from);
+      const e0 = s.elev ? interp(s, s.elev, from) : null, e1 = s.elev ? interp(s, s.elev, to) : null;
+      out.push({ k: k + 1, frac, to, secs, pace: secs / frac, elev: e0 != null && e1 != null ? e1 - e0 : null });
+    }
+    return out;
+  }
+  /* Values every `step` metres for the charts. Pace is averaged over 200 m of moving time,
+     so single GPS jumps don't spike it. */
+  function sampled(s) {
+    const steps = 300, step = s.total / steps, half = 100, rows = [];
+    for (let k = 0; k <= steps; k++) {
+      const x = k * step, a = Math.max(0, x - half), b = Math.min(s.total, x + half);
+      const secs = timeAt(s, b) - timeAt(s, a);
+      const i0 = at(s.d, a), i1 = Math.max(i0, at(s.d, b));
+      rows.push({
+        x, pace: b - a > 50 && secs > 0 ? secs / dist(b - a) : null,
+        elev: s.elev ? interp(s, s.elev, x) : null,
+        cad: s.cad ? mean(s.cad, i0, i1) : null,
+        hr: s.hr ? mean(s.hr, i0, i1) : null
+      });
+    }
+    return rows;
+  }
+  function mean(arr, i0, i1) {
+    let sum = 0, n = 0;
+    for (let i = i0; i <= i1; i++) if (arr[i] != null) { sum += arr[i]; n++; }
+    return n ? sum / n : null;
+  }
+  /* Round tick values in the units shown (scale converts stored values to shown ones). */
+  function ticksFor(lo, hi, scale, steps) {
+    const a = lo * scale, b = hi * scale, span = b - a;
+    const step = steps.find(st => span / st <= 4) || steps[steps.length - 1];
+    const out = [];
+    for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(v / scale);
+    return out;
+  }
+  function pct(vals, p) { const v = vals.filter(x => x != null).sort((a, b) => a - b); return v.length ? v[Math.min(v.length - 1, Math.max(0, Math.round(p * (v.length - 1))))] : null; }
+
+  /* Charts against distance share one cursor: hovering any of them moves the line in all of
+     them, the dot on the route and the readout above. */
+  let cursorHooks = [];
+  function setCursor(x) { cursorHooks.forEach(f => f(x)); }
+  function drawTrack(host, rows, { key, fmt, invert, color, total, clip, scale = 1, steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500], height = 150 }) {
+    const width = Math.max(260, host.clientWidth || 600);
+    const m = { l: 46, r: 10, t: 10, b: 22 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
+    const vals = rows.map(r => r[key]).filter(v => v != null);
+    if (!vals.length) { host.innerHTML = ''; return; }
+    let lo = clip ? pct(vals, 0.03) : Math.min(...vals), hi = clip ? pct(vals, 0.97) : Math.max(...vals);
+    const padY = Math.max((hi - lo) * 0.12, clip ? 10 : 2);
+    lo -= padY; hi += padY;
+    const X = x => m.l + (x / total) * pw;
+    const Y = v => { const f = (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo); return invert ? m.t + f * ph : m.t + ph - f * ph; };
+    const unitLen = unitM(), stepX = total / unitLen > 8 ? 2 : total / unitLen < 3 ? 0.5 : 1;
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${esc(host.dataset.alt || '')}">`;
+    ticksFor(lo, hi, scale, steps).forEach(v => {
+      svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${esc(fmt(v))}</text>`;
+    });
+    for (let u = 0; u * unitLen <= total + 1; u += stepX) svg += `<text x="${X(u * unitLen)}" y="${height - 5}" text-anchor="middle">${one(u)}</text>`;
+    let d = '', pen = false;
+    rows.forEach(r => { const v = r[key]; if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(r.x).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; });
+    svg += `<path d="${d}" fill="none" stroke="var(${color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/><circle class="cdot" r="4" fill="var(${color})" stroke="var(--bg)" stroke-width="2" visibility="hidden"/></svg>`;
+    host.innerHTML = svg;
+    const cross = host.querySelector('.cross'), dot = host.querySelector('.cdot');
+    cursorHooks.push(x => {
+      if (x == null) { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); return; }
+      const px = X(x), r = rows[Math.round((x / total) * (rows.length - 1))];
+      cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('visibility', 'visible');
+      if (r && r[key] != null) { dot.setAttribute('cx', px); dot.setAttribute('cy', Y(r[key])); dot.setAttribute('visibility', 'visible'); } else dot.setAttribute('visibility', 'hidden');
+    });
+    const move = e => {
+      const box = host.getBoundingClientRect(), px = (e.clientX - box.left) * (width / box.width);
+      setCursor(Math.max(0, Math.min(total, ((px - m.l) / pw) * total)));
+    };
+    host.onpointermove = move; host.onpointerdown = move; host.onpointerleave = () => setCursor(null);
+  }
+  /* The GPS track as a line, north up, with a marker at each mile or km. No map tiles. */
+  function drawRoute(host, s, splits) {
+    const pts = [];
+    for (let i = 0; i < s.n; i++) if (s.lat[i] != null) pts.push(i);
+    if (pts.length < 2) { host.innerHTML = '<p class="muted small">No GPS track for this run.</p>'; return; }
+    const lats = pts.map(i => s.lat[i]), lons = pts.map(i => s.lon[i]);
+    const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2, kx = Math.cos(lat0 * Math.PI / 180);
+    const xs = lons.map(v => v * kx), ys = lats.map(v => -v);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const width = Math.max(240, host.clientWidth || 400), pad = 16;
+    const spanX = Math.max(maxX - minX, 1e-9), spanY = Math.max(maxY - minY, 1e-9);
+    const height = Math.round(Math.min(Math.max(width * (spanY / spanX), 220), 460));
+    const sc = Math.min((width - 2 * pad) / spanX, (height - 2 * pad) / spanY);
+    const ox = (width - spanX * sc) / 2, oy = (height - spanY * sc) / 2;
+    const P = (la, lo) => [ox + (lo * kx - minX) * sc, oy + (-la - minY) * sc];
+    const every = Math.max(1, Math.floor(pts.length / 1200));
+    let d = '';
+    pts.forEach((i, k) => { if (k % every && k !== pts.length - 1) return; const [x, y] = P(s.lat[i], s.lon[i]); d += `${d ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`; });
+    const [sx, sy] = P(lats[0], lons[0]), [ex, ey] = P(lats[lats.length - 1], lons[lons.length - 1]);
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="The route of this run, north up">
+      <path d="${d}" fill="none" stroke="var(--c-run)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+    splits.filter(p => p.frac > 0.999).forEach(p => {
+      const la = interp(s, s.lat, p.to), lo = interp(s, s.lon, p.to);
+      if (la == null) return;
+      const [x, y] = P(la, lo);
+      svg += `<circle cx="${x}" cy="${y}" r="8" fill="var(--bg)" stroke="var(--c-run)" stroke-width="1.5"/><text x="${x}" y="${y + 3.5}" text-anchor="middle" class="value" style="font-size:10px">${p.k}</text>`;
+    });
+    svg += `<circle cx="${ex}" cy="${ey}" r="6" fill="var(--primary)" stroke="var(--bg)" stroke-width="2"/><circle cx="${sx}" cy="${sy}" r="6" fill="var(--good)" stroke="var(--bg)" stroke-width="2"/>
+      <circle class="cdot" r="6" fill="var(--fg)" stroke="var(--bg)" stroke-width="2" visibility="hidden"/></svg>`;
+    host.innerHTML = svg;
+    const dot = host.querySelector('.cdot');
+    cursorHooks.push(x => {
+      const la = x == null ? null : interp(s, s.lat, x), lo = x == null ? null : interp(s, s.lon, x);
+      if (la == null) { dot.setAttribute('visibility', 'hidden'); return; }
+      const [px, py] = P(la, lo);
+      dot.setAttribute('cx', px); dot.setAttribute('cy', py); dot.setAttribute('visibility', 'visible');
+    });
+  }
+
+  function renderRun(root, id) {
+    const row = runs().find(r => r.id === id) || ((st.index && st.index.runs) || []).find(r => r.id === id);
+    const entry = details.get(id);
+    const back = '<a class="back" href="#stats">← All runs</a>';
+    if (!entry || entry.loading) { root.innerHTML = `${back}<p class="muted">Loading the run…</p>`; return; }
+    if (entry.error) { root.innerHTML = `${back}<p class="notice" role="alert">${esc(entry.error)}</p>`; return; }
+    const a = entry.activity, s = seriesOf(a), sum = row || null;
+    const start = a.startDateTimeLocal || '', date = start.slice(0, 10);
+    const timeOfDay = start.length > 15 ? new Date(`2000-01-01T${start.slice(11, 16)}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+    const distM = (a.distance || 0) * 1000, dur = a.duration || 0, user = st.index && st.index.user_name;
+    const tags = `${a.isRace ? '<span class="tag">Race</span>' : ''}${/^smoothrun-/.test(a.externalId || '') ? '<span class="tag">Smoothed</span>' : ''}${a.isTreadmill ? '<span class="tag">Treadmill</span>' : ''}`;
+    const cadAvg = a.cadenceAverage ? Math.round(a.cadenceAverage * 2) : null;
+    const weather = [a.temperature != null ? fmtTemp(a.temperature) + (st.unit === 'km' ? 'C' : 'F') : '', a.weatherType && a.weatherType !== 'none' ? a.weatherType.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/partlycloudy/i, 'partly cloudy') : '', a.humidity != null ? `${a.humidity}% humidity` : ''].filter(Boolean).join(' · ');
+    const o = entry.original;
+    const smoothNote = o ? `<p class="notice"><span>Smoothed by run_smooth. Before that, Smashrun had <strong>${two(dist(o.distance_m))} ${esc(st.unit)}</strong> at ${fmtPace(paceOf(o.duration_s, o.distance_m))}/${esc(st.unit)}; the original is kept in run_smooth’s backups.</span></p>` : '';
+    const seg = ['mi', 'km'].map(u => `<label><input type="radio" name="stats-unit" value="${u}" ${st.unit === u ? 'checked' : ''}><span>${u}</span></label>`).join('');
+    const splits = s ? splitsOf(s) : [];
+    const fastest = splits.filter(p => p.frac > 0.5).reduce((b, p) => (!b || p.pace < b.pace ? p : b), null);
+    const splitRows = splits.map(p => `<tr class="${p === fastest ? 'best' : ''}"><td>${p.frac > 0.999 ? p.k : `${two(p.frac + p.k - 1)}`}</td><td class="n">${clock(p.secs)}</td><td class="n">${fmtPace(p.pace)}</td><td class="n">${p.elev == null ? '–' : `${p.elev >= 0 ? '+' : '−'}${fmtElev(Math.abs(p.elev))}`}</td></tr>`).join('');
+    const charts = [
+      { key: 'pace', title: 'Pace', alt: `Pace over the run, minutes per ${st.unit}`, color: '--c-run', invert: true, clip: true, steps: [15, 30, 60, 120, 300], fmt: v => fmtPace(v) },
+      { key: 'elev', title: `Elevation (${st.unit === 'km' ? 'm' : 'ft'})`, alt: 'Elevation over the run', color: '--c-long', scale: st.unit === 'km' ? 1 : 1 / FT, fmt: v => fmtElev(v) },
+      { key: 'cad', title: 'Cadence (steps/min)', alt: 'Cadence over the run', color: '--c-tempo', clip: true, scale: 2, fmt: v => String(Math.round(v * 2)) },
+      { key: 'hr', title: 'Heart rate (bpm)', alt: 'Heart rate over the run', color: '--danger', clip: true, fmt: v => String(Math.round(v)) }
+    ].filter(c => s && (c.key === 'pace' || s[c.key]));
+    root.innerHTML = `${back}
+      <div class="runstats-head"><div><h1>${esc(fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' }))}</h1>
+        <p class="muted">${esc([timeOfDay, a.city].filter(Boolean).join(' · '))}${tags ? ` ${tags}` : ''}</p></div>
+        <div class="runstats-tools"><div class="seg unit-seg" role="radiogroup" aria-label="Units">${seg}</div>${user ? `<a class="btn" href="https://smashrun.com/${encodeURIComponent(user)}/run/${a.activityId}" target="_blank" rel="noopener">On Smashrun</a>` : ''}</div></div>
+      ${smoothNote}
+      <section class="stats run-facts">
+        <div class="stat"><span class="label">Distance</span><strong>${two(dist(distM))}<small> ${esc(st.unit)}</small></strong></div>
+        <div class="stat"><span class="label">Moving time</span><strong>${clock(dur)}</strong></div>
+        <div class="stat"><span class="label">Pace</span><strong>${fmtPace(paceOf(dur, distM))}<small> /${esc(st.unit)}</small></strong></div>
+        <div class="stat"><span class="label">Climb</span><strong>${a.elevationGain != null ? fmtElev(a.elevationGain) : '–'}<small> ${st.unit === 'km' ? 'm' : 'ft'}</small></strong></div>
+        ${cadAvg ? `<div class="stat"><span class="label">Cadence</span><strong>${cadAvg}<small> spm</small></strong></div>` : ''}
+      </section>
+      ${weather || a.notes ? `<p class="muted">${esc(weather)}${a.notes ? `${weather ? '<br>' : ''}${esc(a.notes)}` : ''}</p>` : ''}
+      ${s ? `<div class="run-grid">
+        <section class="chart-card"><h2>Route</h2><div class="chart route" id="run-route"></div>
+          <div class="chart-key"><span style="--k:var(--good)"><i class="bar dot"></i>Start</span><span style="--k:var(--primary)"><i class="bar dot"></i>Finish</span><span>Numbers: each ${esc(st.unit)}</span></div></section>
+        <section class="chart-card"><h2>Splits</h2>
+          <div class="scroll split-table"><table><thead><tr><th>${esc(st.unit)}</th><th class="n">Time</th><th class="n">Pace</th><th class="n">Elev</th></tr></thead><tbody>${splitRows}</tbody></table></div>
+          ${fastest && splits.length > 1 ? `<p class="muted small">Highlighted: fastest ${esc(st.unit)}.</p>` : ''}</section>
+      </div>
+      <section class="run-tracks"><div class="readout" id="run-readout" aria-live="off">Hover or touch a chart to see each point.</div>
+        ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div></div>`).join('')}
+        <p class="muted small">Distance along the run in ${esc(st.unit)}. Pace is averaged over 200 m of moving time; pauses are left out.</p></section>`
+      : '<p class="muted">This run has no recorded track, so there are no splits or charts.</p>'}`;
+    if (!s) return;
+    cursorHooks = [];
+    const rows = sampled(s);
+    drawRoute(document.getElementById('run-route'), s, splits);
+    charts.forEach(c => drawTrack(document.getElementById(`run-${c.key}`), rows, { ...c, total: s.total }));
+    const readout = document.getElementById('run-readout');
+    cursorHooks.push(x => {
+      if (x == null) { readout.textContent = 'Hover or touch a chart to see each point.'; return; }
+      const r = rows[Math.round((x / s.total) * (rows.length - 1))];
+      readout.textContent = [`${two(dist(x))} ${st.unit}`, clock(timeAt(s, x)), r.pace != null ? `${fmtPace(r.pace)}/${st.unit}` : '',
+        r.elev != null ? `${fmtElev(r.elev)} ${st.unit === 'km' ? 'm' : 'ft'}` : '', r.cad != null ? `${Math.round(r.cad * 2)} spm` : '', r.hr != null ? `${Math.round(r.hr)} bpm` : ''].filter(Boolean).join(' · ');
+    });
+  }
+
   /* ---------- Events ---------- */
   document.addEventListener('click', e => {
     const root = el();
@@ -338,8 +586,11 @@
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
 
   window.MileStats = {
-    show() {
+    /* sub is the part after #stats/, a run's ID for its own page. */
+    show(sub) {
+      st.runId = /^\d{1,12}$/.test(sub || '') ? Number(sub) : null;
       render();
+      if (st.runId) { loadRun(st.runId); if (!st.index && !st.loading) load(); return; }
       if (!st.loading) load();
       if (!st.sync) checkSync();
     }
