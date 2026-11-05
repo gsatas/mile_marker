@@ -106,6 +106,12 @@ then follow the web service steps in run_smooth's README. Mile Marker finds it a
 `http://run-smooth:8000`; set `SMOOTHER_URL` to change that. Without it, the rest of the app
 works as usual and the tab says the smoother isn't running.
 
+## Run copy (in progress)
+
+run_smooth also keeps a local copy of your Smashrun runs, for a stats view still to come.
+Mile Marker forwards `/api/runs`, `/api/runs/<id>` and `/api/runs/sync` (GET for status, POST to
+sync now) to it. Syncing only reads from Smashrun. See "Run copy" in run_smooth's README.
+
 ## Good to know
 
 - **Access:** There is no login. Anyone who can reach the server's address on your tailnet can see and change your data, so check who you share that machine with.

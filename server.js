@@ -147,8 +147,15 @@ const SMOOTH_ROUTES = [
   ['GET', /^\/jobs\/[A-Za-z0-9_-]{8,40}$/],
   ['GET', /^\/jobs\/[A-Za-z0-9_-]{8,40}\/(map|pace)\.png$/]
 ];
-async function proxySmooth(req, res, sub) {
-  if (!SMOOTH_ROUTES.some(([m, re]) => m === req.method && re.test(sub))) return send(res, 404, { error: 'Not found.' });
+/* The local copy of your Smashrun runs, also kept by run_smooth. Read-only, apart from asking it to sync. */
+const RUNS_ROUTES = [
+  ['GET', /^\/runs$/],
+  ['GET', /^\/runs\/sync$/],
+  ['POST', /^\/runs\/sync$/],
+  ['GET', /^\/runs\/\d{1,12}$/]
+];
+async function proxySmooth(req, res, sub, routes = SMOOTH_ROUTES) {
+  if (!routes.some(([m, re]) => m === req.method && re.test(sub))) return send(res, 404, { error: 'Not found.' });
   if (!SMOOTHER_URL) return send(res, 503, { error: 'The smoother isn’t set up on this server.' });
   const body = req.method === 'POST' ? JSON.stringify(await readJson(req)) : undefined;
   const upstream = http.request(`${SMOOTHER_URL}${sub}`, {
@@ -171,6 +178,7 @@ async function proxySmooth(req, res, sub) {
 
 async function handleApi(req, res, pathname) {
   if (pathname.startsWith('/api/smooth/')) return proxySmooth(req, res, pathname.slice('/api/smooth'.length));
+  if (pathname === '/api/runs' || pathname.startsWith('/api/runs/')) return proxySmooth(req, res, pathname.slice('/api'.length), RUNS_ROUTES);
   if (pathname === '/api/plans') {
     if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' });
     return send(res, 200, listPlans());
