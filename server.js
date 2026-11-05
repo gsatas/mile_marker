@@ -153,8 +153,7 @@ const RUNS_ROUTES = [
   ['GET', /^\/runs$/],
   ['GET', /^\/runs\/sync$/],
   ['POST', /^\/runs\/sync$/],
-  ['GET', /^\/runs\/\d{1,12}$/],
-  ['GET', /^\/runs\/\d{1,12}\/original$/]
+  ['GET', /^\/runs\/\d{1,12}$/]
 ];
 async function proxySmooth(req, res, sub, routes = SMOOTH_ROUTES) {
   if (!routes.some(([m, re]) => m === req.method && re.test(sub))) return send(res, 404, { error: 'Not found.' });

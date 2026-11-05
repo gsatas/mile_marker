@@ -317,17 +317,13 @@
   }
 
   /* ---------- One run: #stats/<id> ---------- */
-  const details = new Map();   // id -> { activity, original, error }
+  const details = new Map();   // id -> { activity, error }
   async function loadRun(id) {
     if (details.has(id)) return;
     details.set(id, { loading: true });
     let entry;
     try {
-      const activity = await api(`runs/${id}`);
-      entry = { activity };
-      if (/^smoothrun-\d+-/.test(activity.externalId || '')) {
-        try { entry.original = await api(`runs/${id}/original`); } catch (e) { entry.original = null; }
-      }
+      entry = { activity: await api(`runs/${id}`) };
     } catch (e) { entry = { error: e.message }; }
     details.set(id, entry);
     render();
@@ -513,8 +509,6 @@
     const tags = `${a.isRace ? '<span class="tag">Race</span>' : ''}${/^smoothrun-/.test(a.externalId || '') ? '<span class="tag">Smoothed</span>' : ''}${a.isTreadmill ? '<span class="tag">Treadmill</span>' : ''}`;
     const cadAvg = a.cadenceAverage ? Math.round(a.cadenceAverage * 2) : null;
     const weather = [a.temperature != null ? fmtTemp(a.temperature) + (st.unit === 'km' ? 'C' : 'F') : '', a.weatherType && a.weatherType !== 'none' ? a.weatherType.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/partlycloudy/i, 'partly cloudy') : '', a.humidity != null ? `${a.humidity}% humidity` : ''].filter(Boolean).join(' · ');
-    const o = entry.original;
-    const smoothNote = o ? `<p class="notice"><span>Smoothed by run_smooth. Before that, Smashrun had <strong>${two(dist(o.distance_m))} ${esc(st.unit)}</strong> at ${fmtPace(paceOf(o.duration_s, o.distance_m))}/${esc(st.unit)}; the original is kept in run_smooth’s backups.</span></p>` : '';
     const seg = ['mi', 'km'].map(u => `<label><input type="radio" name="stats-unit" value="${u}" ${st.unit === u ? 'checked' : ''}><span>${u}</span></label>`).join('');
     const splits = s ? splitsOf(s) : [];
     const fastest = splits.filter(p => p.frac > 0.5).reduce((b, p) => (!b || p.pace < b.pace ? p : b), null);
@@ -529,7 +523,6 @@
       <div class="runstats-head"><div><h1>${esc(fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' }))}</h1>
         <p class="muted">${esc([timeOfDay, a.city].filter(Boolean).join(' · '))}${tags ? ` ${tags}` : ''}</p></div>
         <div class="runstats-tools"><div class="seg unit-seg" role="radiogroup" aria-label="Units">${seg}</div>${user ? `<a class="btn" href="https://smashrun.com/${encodeURIComponent(user)}/run/${a.activityId}" target="_blank" rel="noopener">On Smashrun</a>` : ''}</div></div>
-      ${smoothNote}
       <section class="stats run-facts">
         <div class="stat"><span class="label">Distance</span><strong>${two(dist(distM))}<small> ${esc(st.unit)}</small></strong></div>
         <div class="stat"><span class="label">Moving time</span><strong>${clock(dur)}</strong></div>
