@@ -4,18 +4,20 @@
 (function () {
   'use strict';
   const MILE = 1609.344, FT = 0.3048;
-  const UNIT_KEY = 'mile-marker-stats-unit';
+  const UNIT_KEY = 'mile-marker-stats-unit', RANGE_KEY = 'mile-marker-stats-range';
   const el = () => document.getElementById('v-stats');
 
   const st = {
     index: null, loadError: '', loading: false,
     sync: null, syncError: '', tokenExpired: false, syncNote: '', timer: null,
-    unit: readUnit(), sort: { key: 'start', dir: -1 }, runId: null,
+    unit: readUnit(), range: readRange(), sort: { key: 'start', dir: -1 }, runId: null,
     page: null, ach: null, achError: '', achLoading: false, achFilter: 'all'
   };
 
   /* ---------- Helpers (own copies, so this file stands alone) ---------- */
   function readUnit() { try { return localStorage.getItem(UNIT_KEY) === 'km' ? 'km' : 'mi'; } catch (e) { return 'mi'; } }
+  function readRange() { try { return localStorage.getItem(RANGE_KEY) || 'since'; } catch (e) { return 'since'; } }
+  function saveRange(v) { try { localStorage.setItem(RANGE_KEY, v); } catch (e) { /* per-device convenience only */ } }
   function saveUnit(u) { try { localStorage.setItem(UNIT_KEY, u); } catch (e) { /* per-device convenience only */ } }
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pad = n => String(n).padStart(2, '0');
@@ -25,6 +27,9 @@
   const monday = iso => addDays(iso, -((new Date(toUtc(iso)).getUTCDay() + 6) % 7));
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const fmtDate = (iso, opts) => new Date(toUtc(iso)).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
+  /* A run's date, with the year when it isn't this year. */
+  const runDay = (iso, weekday = 'short') => fmtDate(iso, { ...(weekday ? { weekday } : {}), month: 'short', day: 'numeric',
+    ...(iso.slice(0, 4) !== String(new Date().getFullYear()) ? { year: 'numeric' } : {}) });
   const one = n => { const r = Math.round(n * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1); };
   const two = n => (Math.round(n * 100) / 100).toFixed(2);
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -62,6 +67,24 @@
 
   /* ---------- Data ---------- */
   const runs = () => ((st.index && st.index.runs) || []).filter(r => !r.removed && r.distance_m > 0);
+  /* The run list and pace chart show a range: since the sync start (the comeback), all runs, or one year.
+     The weekly chart and the tiles have their own windows. */
+  function ranges(list) {
+    const since = st.index && st.index.since, years = [...new Set(list.map(r => r.date.slice(0, 4)))].sort().reverse();
+    const out = [];
+    if (since && list.some(r => r.date < since)) out.push(['since', `Since ${fmtDate(since, { month: 'short', day: 'numeric', year: 'numeric' })}`]);
+    out.push(['all', 'All runs']);
+    if (years.length > 1) years.forEach(y => out.push([y, y]));
+    return out;
+  }
+  function inRange(list) {
+    const opts = ranges(list), key = opts.some(([k]) => k === st.range) ? st.range : opts[0][0];
+    const since = st.index && st.index.since;
+    const shown = key === 'since' ? list.filter(r => r.date >= since) : key === 'all' ? list : list.filter(r => r.date.startsWith(key));
+    const select = opts.length > 1 ? `<label class="range-pick"><select data-stats="range" aria-label="Runs to show">${opts.map(([k, l]) => `<option value="${k}" ${k === key ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : '';
+    const label = key === 'since' ? ` since ${fmtDate(since, { month: 'short', day: 'numeric', year: 'numeric' })}` : key === 'all' ? '' : ` in ${key}`;
+    return { shown, select, label };
+  }
 
   async function load() {
     st.loading = true;
@@ -230,7 +253,8 @@
       const win = rs.slice(Math.max(0, i - 4), i + 1);
       return { r, pace: paceOf(r.duration_s, r.distance_m), avg: paceOf(win.reduce((a, x) => a + x.duration_s, 0), win.reduce((a, x) => a + x.distance_m, 0)) };
     });
-    const day0 = toUtc(rs[0].date) - 864e5, day1 = Math.max(toUtc(today()), day0 + 8 * 864e5);
+    const last = toUtc(rs[rs.length - 1].date) + 864e5;
+    const day0 = toUtc(rs[0].date) - 864e5, day1 = Math.max(toUtc(today()) - last < 45 * 864e5 ? toUtc(today()) : last, day0 + 8 * 864e5);
     const X = iso => m.l + ((toUtc(iso) - day0) / (day1 - day0)) * pw;
     const paces = pts.map(p => p.pace);
     const pad60 = 30, lo = Math.floor((Math.min(...paces) - pad60) / 30) * 30, hi = Math.ceil((Math.max(...paces) + pad60) / 30) * 30;
@@ -240,16 +264,28 @@
     for (let p = Math.ceil(lo / stepY) * stepY; p <= hi; p += stepY) {
       svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(p) + 4}" text-anchor="end">${fmtPace(p)}</text>`;
     }
-    const spanDays = (day1 - day0) / 864e5, tickEvery = spanDays > 120 ? 30 : spanDays > 40 ? 14 : spanDays > 20 ? 7 : 3;
-    const tickCount = Math.floor(spanDays / tickEvery);
-    for (let k = 0; k <= tickCount; k++) {
-      const iso = fromUtc(day1 - k * tickEvery * 864e5), x = X(iso);
-      if (x - m.l < 20 || (k && x > width - m.r - 30)) continue;
-      svg += `<text x="${x}" y="${height - 6}" text-anchor="middle">${esc(fmtDate(iso, { month: 'short', day: 'numeric' }))}</text>`;
+    /* Date ticks: years over long spans, months over a season, otherwise days. Never closer than ~60px. */
+    const spanDays = (day1 - day0) / 864e5, ticks = [];
+    if (spanDays > 400) {
+      for (let y = Number(fromUtc(day0).slice(0, 4)) + 1; y <= Number(fromUtc(day1).slice(0, 4)); y++) ticks.push([`${y}-01-01`, String(y)]);
+    } else if (spanDays > 120) {
+      for (let iso = `${fromUtc(day0).slice(0, 7)}-01`; toUtc(iso) <= day1; iso = fromUtc(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7), 1))) {
+        if (toUtc(iso) > day0) ticks.push([iso, fmtDate(iso, iso.slice(5, 7) === '01' ? { month: 'short', year: 'numeric' } : { month: 'short' })]);
+      }
+    } else {
+      const every = spanDays > 40 ? 14 : spanDays > 20 ? 7 : 3;
+      for (let k = 0; k <= Math.floor(spanDays / every); k++) { const iso = fromUtc(day1 - k * every * 864e5); ticks.push([iso, fmtDate(iso, { month: 'short', day: 'numeric' })]); }
     }
+    let lastX = -Infinity;
+    ticks.sort((a, b) => a[0].localeCompare(b[0])).forEach(([iso, text]) => {
+      const x = X(iso);
+      if (x - m.l < 20 || x > width - m.r - 20 || x - lastX < 60) return;
+      lastX = x;
+      svg += `<text x="${x}" y="${height - 6}" text-anchor="middle">${esc(text)}</text>`;
+    });
     if (pts.length > 1) svg += `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.r.date)} ${Y(p.avg)}`).join('')}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     pts.forEach((p, i) => {
-      const label = `${fmtDate(p.r.date, { weekday: 'short', month: 'short', day: 'numeric' })}, ${two(dist(p.r.distance_m))} ${st.unit} at ${fmtPace(p.pace)}. Open this run`;
+      const label = `${runDay(p.r.date)}, ${two(dist(p.r.distance_m))} ${st.unit} at ${fmtPace(p.pace)}. Open this run`;
       const dot = p.r.is_race
         ? `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="5" fill="var(--bg)" stroke="var(--c-race)" stroke-width="2.5"/>`
         : `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="4.5" fill="var(--c-run)" stroke="var(--bg)" stroke-width="2"/>`;
@@ -258,7 +294,7 @@
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
     attachTip(host, width, pts.map(p => ({ x: X(p.r.date), p })), ({ p }) =>
-      `<b>${esc(fmtDate(p.r.date, { weekday: 'short', month: 'short', day: 'numeric' }))}${p.r.is_race ? ' · Race' : ''}</b>${two(dist(p.r.distance_m))} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}`,
+      `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${two(dist(p.r.distance_m))} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}`,
       ({ p }) => { location.hash = `stats/${p.r.id}`; });
   }
 
@@ -305,7 +341,7 @@
     };
     const rows = sorted.map(r => {
       const tags = `${r.is_race ? '<span class="tag">Race</span>' : ''}${r.smoothed ? '<span class="tag">Smoothed</span>' : ''}${r.is_treadmill ? '<span class="tag">Treadmill</span>' : ''}`;
-      const date = esc(fmtDate(r.date, { weekday: 'short', month: 'short', day: 'numeric' }));
+      const date = esc(runDay(r.date));
       const link = `<a href="#stats/${r.id}">${date}</a>`;
       return `<tr><td class="nw date">${link}${tags ? `<span class="tags">${tags}</span>` : ''}</td><td class="n">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td>
         <td class="n">${fmtPace(paceOf(r.duration_s, r.distance_m))}</td><td class="n wide">${fmtElev(r.elevation_gain_m)}</td><td class="n wide">${fmtTemp(tempOf(r))}</td></tr>`;
@@ -329,8 +365,7 @@
       root.innerHTML = `${head()}<div class="empty"><h2 class="h2">No runs copied yet</h2><p>Sync copies your Smashrun runs${st.index.since ? ` since ${esc(fmtDate(st.index.since, { month: 'long', day: 'numeric', year: 'numeric' }))}` : ''} to this server. It only reads from Smashrun.</p></div>`;
       return;
     }
-    const all = totals(list, '0000-01-01', '9999-12-31');
-    const sinceText = st.index.since ? ` since ${fmtDate(st.index.since, { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
+    const range = inRange(list), all = totals(range.shown, '0000-01-01', '9999-12-31');
     const wk = weekly(list, t, st.index.since), wkMax = Math.max(...wk.map(r => r.value));
     root.innerHTML = `${head()}
       <section class="stats">${periods(list, t, st.index.since).map(tile).join('')}</section>
@@ -339,15 +374,15 @@
         <section class="chart-card full"><h2>Weekly distance</h2>
           <p class="muted">${wkMax > 0 ? `Biggest week: ${one(wkMax)} ${esc(st.unit)}.` : 'No runs in these weeks.'} Shaded: this week.</p>
           <div class="chart" id="stats-weekly"></div></section>
-        <section class="chart-card full"><h2>Pace</h2>
+        <section class="chart-card full"><div class="runs-head"><h2>Pace</h2>${range.select}</div>
           <p class="muted">Minutes per ${esc(st.unit)}, from moving time. Faster is higher.</p>
           <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
           <div class="chart" id="stats-pace"></div></section>
       </div>
-      <section class="runs-section"><div class="runs-head"><h2>Runs</h2><span class="muted small">${plural(all.n, 'run')} · ${one(dist(all.m))} ${esc(st.unit)} · ${esc(hours(all.s))}${esc(sinceText)}</span></div>
-        ${table(list)}</section>`;
+      <section class="runs-section"><div class="runs-head"><h2>Runs</h2><span class="muted small">${plural(all.n, 'run')} · ${one(dist(all.m))} ${esc(st.unit)} · ${esc(hours(all.s))}${esc(range.label)}</span>${range.select}</div>
+        ${table(range.shown)}</section>`;
     drawWeekly(document.getElementById('stats-weekly'), wk);
-    drawPace(document.getElementById('stats-pace'), list);
+    if (range.shown.some(r => paceOf(r.duration_s, r.distance_m) != null)) drawPace(document.getElementById('stats-pace'), range.shown);
   }
 
   /* ---------- Achievements: computed by run_smooth from your runs since ACH_SINCE ---------- */
@@ -682,7 +717,7 @@
       { key: 'hr', title: 'Heart rate (bpm)', alt: 'Heart rate over the run', color: '--danger', clip: true, fmt: v => String(Math.round(v)) }
     ].filter(c => s && (c.key === 'pace' || s[c.key]));
     root.innerHTML = `${back}
-      <div class="runstats-head"><div><h1>${esc(fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' }))}</h1>
+      <div class="runstats-head"><div><h1>${esc(fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric', ...(date.slice(0, 4) !== String(new Date().getFullYear()) ? { year: 'numeric' } : {}) }))}</h1>
         <p class="muted">${esc([timeOfDay, a.city].filter(Boolean).join(' · '))}${tags ? ` ${tags}` : ''}</p></div>
         <div class="runstats-tools"><div class="seg unit-seg" role="radiogroup" aria-label="Units">${seg}</div>${user ? `<a class="btn" href="https://smashrun.com/${encodeURIComponent(user)}/run/${a.activityId}" target="_blank" rel="noopener">On Smashrun</a>` : ''}</div></div>
       <section class="stats run-facts">
@@ -734,6 +769,7 @@
   });
   document.addEventListener('change', e => {
     if (e.target.name === 'ach-filter') { st.achFilter = e.target.value; render(); return; }
+    if (e.target.dataset && e.target.dataset.stats === 'range') { st.range = e.target.value; saveRange(st.range); render(); return; }
     if (e.target.name !== 'stats-unit') return;
     st.unit = e.target.value === 'km' ? 'km' : 'mi';
     saveUnit(st.unit);
