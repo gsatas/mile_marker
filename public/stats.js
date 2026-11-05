@@ -466,6 +466,20 @@
     return `<section class="ach-summary"><div class="runs-head"><h2>Achievements</h2><span class="muted small">${got.length} of ${list.length} earned</span><a class="go" href="#stats/achievements">See all →</a></div>
       ${recent.length ? `<div class="ach-grid">${recent.map(a => achCard(a)).join('')}</div>` : '<p class="muted">None yet. They’ll appear here as you run.</p>'}</section>`;
   }
+  /* Bests at each distance from run_smooth: all-time (every run in the copy) and since ACH_SINCE. */
+  const PR_DIST = [['mile', 'Mile', MILE], ['5k', '5K', 5000], ['10k', '10K', 10000], ['half', 'Half marathon', 21097.5], ['marathon', 'Marathon', 42195]];
+  function recordsBlock() {
+    const recs = st.ach && st.ach.records;
+    if (!recs) return '';
+    /* The pace is left off where it would repeat the time (the mile in miles, 1 km in km never shows). */
+    const cell = (x, m) => (x ? `<td class="n"><strong>${clock(x.t)}</strong>${Math.abs(m - unitM()) > 1 ? `<br><span class="muted small">${fmtPace(paceOf(x.t, m))}/${esc(st.unit)}</span>` : ''}<br><a class="small nw" href="#stats/${x.run}">${esc(runDay(x.date, null))}</a></td>` : '<td class="n muted">–</td>');
+    const rows = PR_DIST.filter(([k]) => recs.all[k] || recs.since[k]).map(([k, label, m]) => `<tr><th scope="row">${label}</th>${cell(recs.all[k], m)}${cell(recs.since[k], m)}</tr>`);
+    if (!rows.length) return '';
+    const since = st.ach.since ? fmtDate(st.ach.since, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    return `<section class="ach-block"><h2>Records</h2>
+      <p class="muted small">Fastest stretch of each distance within any run, from moving time.</p>
+      <div class="scroll records" tabindex="0" aria-label="Your records"><table><thead><tr><th></th><th class="n">All-time</th><th class="n">${since ? `Since ${esc(since)}` : 'Recent'}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
+  }
   function renderAchievements(root) {
     const back = '<a class="back" href="#stats">← Stats</a>';
     if (!st.ach) { root.innerHTML = `${back}${st.achError ? `<p class="notice" role="alert">${esc(st.achError)}</p>` : '<p class="muted">Loading achievements…</p>'}`; return; }
@@ -485,8 +499,9 @@
     const since = st.ach.since ? fmtDate(st.ach.since, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
     const later = st.ach.later || [];
     root.innerHTML = `${back}
-      <div class="runstats-head"><div><h1>Achievements</h1><p class="muted">${got.length} of ${list.length} earned, from ${plural(st.ach.runs, 'run')}${since ? ` since ${esc(since)}` : ''}.</p></div>
+      <div class="runstats-head"><div><h1>Achievements</h1><p class="muted">${got.length} of ${list.length} earned, from ${plural(st.ach.runs, 'run')}${since ? ` since ${esc(since)}` : ''}${st.ach.all_runs > st.ach.runs ? `. All-time records use all ${st.ach.all_runs}` : ''}.</p></div>
         <div class="seg ach-seg" role="radiogroup" aria-label="Show">${seg}</div></div>
+      ${f === 'all' ? recordsBlock() : ''}
       ${f === 'all' && recent.length ? `<section class="ach-block"><h2>Recently earned</h2><div class="ach-grid">${recent.map(a => achCard(a)).join('')}</div></section>` : ''}
       ${f !== 'earned' && near.length ? `<section class="ach-block"><h2>Nearly there</h2><div class="ach-grid">${near.map(card).join('')}</div></section>` : ''}
       ${groups.map(g => {
