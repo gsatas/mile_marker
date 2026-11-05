@@ -36,6 +36,13 @@
   const fmtPace = s => { if (s == null) return '–'; const r = Math.round(s); return `${Math.floor(r / 60)}:${pad(r % 60)}`; };
   const fmtElev = m => (m == null ? '–' : String(Math.round(st.unit === 'km' ? m : m / FT)));
   const fmtTemp = c => (c == null ? '–' : `${Math.round(st.unit === 'km' ? c : c * 9 / 5 + 32)}°`);
+  /* Smashrun's temperature, or else the one looked up from Open-Meteo (row.wx, in °F). */
+  const tempOf = r => (r.temperature_c != null ? r.temperature_c : r.wx && r.wx.temp_f != null ? (r.wx.temp_f - 32) * 5 / 9 : null);
+  /* WMO weather codes, most notable first. */
+  const SKY = [[[95, 96, 99], 'thunderstorm'], [[71, 73, 75, 77, 85, 86], 'snow'], [[61, 63, 65, 66, 67], 'rain'],
+    [[80, 81, 82], 'showers'], [[51, 53, 55, 56, 57], 'drizzle'], [[45, 48], 'fog'], [[3], 'overcast'],
+    [[2], 'partly cloudy'], [[1], 'mostly clear'], [[0], 'clear']];
+  const skyOf = codes => (SKY.find(([cs]) => cs.some(c => (codes || []).includes(c))) || [null, ''])[1];
   function ago(iso) {
     const s = (Date.now() - Date.parse(iso)) / 1000;
     if (!(s >= 0)) return '';
@@ -283,7 +290,7 @@
     { key: 'duration_s', label: 'Time', val: r => r.duration_s, num: true },
     { key: 'pace', label: 'Pace', val: r => paceOf(r.duration_s, r.distance_m), num: true },
     { key: 'elevation_gain_m', wide: true, label: () => `Climb (${st.unit === 'km' ? 'm' : 'ft'})`, val: r => r.elevation_gain_m, num: true },
-    { key: 'temperature_c', wide: true, label: () => `Temp (°${st.unit === 'km' ? 'C' : 'F'})`, val: r => r.temperature_c, num: true }
+    { key: 'temperature_c', wide: true, label: () => `Temp (°${st.unit === 'km' ? 'C' : 'F'})`, val: tempOf, num: true }
   ];
   function table(list) {
     const col = COLS.find(c => c.key === st.sort.key) || COLS[0], dir = st.sort.dir;
@@ -301,7 +308,7 @@
       const date = esc(fmtDate(r.date, { weekday: 'short', month: 'short', day: 'numeric' }));
       const link = `<a href="#stats/${r.id}">${date}</a>`;
       return `<tr><td class="nw date">${link}${tags ? `<span class="tags">${tags}</span>` : ''}</td><td class="n">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td>
-        <td class="n">${fmtPace(paceOf(r.duration_s, r.distance_m))}</td><td class="n wide">${fmtElev(r.elevation_gain_m)}</td><td class="n wide">${fmtTemp(r.temperature_c)}</td></tr>`;
+        <td class="n">${fmtPace(paceOf(r.duration_s, r.distance_m))}</td><td class="n wide">${fmtElev(r.elevation_gain_m)}</td><td class="n wide">${fmtTemp(tempOf(r))}</td></tr>`;
     }).join('');
     return `<div class="scroll run-table" tabindex="0" aria-label="Your runs"><table><thead><tr>${COLS.map(th).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
@@ -653,7 +660,17 @@
     const distM = (a.distance || 0) * 1000, dur = a.duration || 0, user = st.index && st.index.user_name;
     const tags = `${a.isRace ? '<span class="tag">Race</span>' : ''}${/^smoothrun-/.test(a.externalId || '') ? '<span class="tag">Smoothed</span>' : ''}${a.isTreadmill ? '<span class="tag">Treadmill</span>' : ''}`;
     const cadAvg = a.cadenceAverage ? Math.round(a.cadenceAverage * 2) : null;
-    const weather = [a.temperature != null ? fmtTemp(a.temperature) + (st.unit === 'km' ? 'C' : 'F') : '', a.weatherType && a.weatherType !== 'none' ? a.weatherType.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/partlycloudy/i, 'partly cloudy') : '', a.humidity != null ? `${a.humidity}% humidity` : ''].filter(Boolean).join(' · ');
+    /* Smashrun's reading where it has one; Open-Meteo's hours fill the gaps and add wind, UV and rain. */
+    const wx = (sum && sum.wx) || null;
+    const smSky = a.weatherType && a.weatherType !== 'none' ? a.weatherType.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/partlycloudy/i, 'partly cloudy') : '';
+    const tC = a.temperature != null ? a.temperature : wx && wx.temp_f != null ? (wx.temp_f - 32) * 5 / 9 : null;
+    const hum = a.humidity != null ? a.humidity : wx && wx.humidity != null ? Math.round(wx.humidity) : null;
+    const windMph = a.windSpeed != null ? a.windSpeed / 1.609344 : wx ? wx.wind_mph : null;
+    const weather = [tC != null ? fmtTemp(tC) + (st.unit === 'km' ? 'C' : 'F') : '', smSky || (wx ? skyOf(wx.codes) : ''),
+      hum != null ? `${hum}% humidity` : '', windMph != null ? `wind ${st.unit === 'km' ? `${Math.round(windMph * 1.609344)} km/h` : `${Math.round(windMph)} mph`}` : '',
+      wx && wx.precip_mm >= 0.1 ? `${st.unit === 'km' ? `${wx.precip_mm.toFixed(1)} mm` : `${(wx.precip_mm / 25.4).toFixed(2)} in`} of rain` : '',
+      wx && wx.uv_max != null && wx.uv_max >= 1 ? `UV ${Math.round(wx.uv_max)}` : ''].filter(Boolean).join(' · ');
+    const filled = wx && (a.temperature == null || !smSky || a.humidity == null);
     const seg = ['mi', 'km'].map(u => `<label><input type="radio" name="stats-unit" value="${u}" ${st.unit === u ? 'checked' : ''}><span>${u}</span></label>`).join('');
     const splits = s ? splitsOf(s) : [];
     const fastest = splits.filter(p => p.frac > 0.5).reduce((b, p) => (!b || p.pace < b.pace ? p : b), null);
@@ -675,7 +692,7 @@
         <div class="stat"><span class="label">Climb</span><strong>${a.elevationGain != null ? fmtElev(a.elevationGain) : '–'}<small> ${st.unit === 'km' ? 'm' : 'ft'}</small></strong></div>
         ${cadAvg ? `<div class="stat"><span class="label">Cadence</span><strong>${cadAvg}<small> spm</small></strong></div>` : ''}
       </section>
-      ${weather || a.notes ? `<p class="muted">${esc(weather)}${a.notes ? `${weather ? '<br>' : ''}${esc(a.notes)}` : ''}</p>` : ''}
+      ${weather || a.notes ? `<p class="muted">${esc(weather)}${filled ? ' <span class="small">(weather from Open-Meteo)</span>' : ''}${a.notes ? `${weather ? '<br>' : ''}${esc(a.notes)}` : ''}</p>` : ''}
       ${runAchievements(id)}
       ${s ? `<div class="run-grid">
         <section class="chart-card"><h2>Route</h2><div class="chart route" id="run-route"></div>
