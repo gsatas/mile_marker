@@ -217,6 +217,9 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width:
 .seg span { display: block; padding: 10px 4px; font-weight: 600; font-size: 15px; }
 .seg input:checked + span { background: var(--fg); color: var(--bg); }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -3px; }
+.seg.grid3 { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
+.seg.grid3 span { height: 100%; display: grid; place-items: center; }
+.seg.grid3 label { border-left: 0; } .seg.grid3 label:not(:nth-child(3n+1)) { border-left: 1px solid var(--line); } .seg.grid3 label:nth-child(n+4) { border-top: 1px solid var(--line); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 .sheet-actions .spacer { flex: 1; }
@@ -503,6 +506,18 @@ Plan:</pre>
       </fieldset>
     </div>
 
+    <fieldset id="reason-field" hidden>
+      <legend>Why was it skipped?</legend>
+      <div class="seg grid3" id="reason-seg">
+        <label><input type="radio" name="skip_reason" value="sick"><span>Sick</span></label>
+        <label><input type="radio" name="skip_reason" value="sore"><span>Sore or injured</span></label>
+        <label><input type="radio" name="skip_reason" value="tired"><span>Tired</span></label>
+        <label><input type="radio" name="skip_reason" value="busy"><span>Busy</span></label>
+        <label><input type="radio" name="skip_reason" value="weather"><span>Weather</span></label>
+        <label><input type="radio" name="skip_reason" value="other"><span>Other</span></label>
+      </div>
+    </fieldset>
+
     <label class="field" id="notes-field"><span id="notes-label">Notes</span><textarea id="f-notes" rows="2"></textarea></label>
     <label class="field" id="link-field"><span>Smashrun link</span><input id="f-link" type="url" inputmode="url" placeholder="https://smashrun.com/…"></label>
     <p class="form-error" id="form-error" hidden></p>
@@ -563,6 +578,8 @@ const fmt = (iso, opts) => new Date(toUtc(iso)).toLocaleDateString('en-US', { ti
 const fmtDay = iso => fmt(iso, { weekday: 'short', month: 'short', day: 'numeric' });
 const fmtShort = iso => fmt(iso, { month: 'short', day: 'numeric' });
 const num = n => { const r = Math.round(n * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1); };
+const SKIP_REASONS = [['sick', 'Sick'], ['sore', 'Sore or injured'], ['tired', 'Tired'], ['busy', 'Busy'], ['weather', 'Weather'], ['other', 'Other']];
+const SKIP_LABEL = Object.fromEntries(SKIP_REASONS);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -859,7 +876,10 @@ function stampHtml(w, st, unit) {
     if (w.effort) bits.push(`effort ${w.effort} of 5`);
     return `<div class="stamp done">✓ Done <span>${esc(bits.join(' · '))}</span></div>`;
   }
-  if (st === 'skipped') return `<div class="stamp skipped">Skipped ${w.log_notes ? `<span>${esc(w.log_notes)}</span>` : ''}</div>`;
+  if (st === 'skipped') {
+    const why = [SKIP_LABEL[w.skip_reason], w.log_notes].filter(Boolean).join(' · ');
+    return `<div class="stamp skipped">Skipped ${why ? `<span>${esc(why)}</span>` : ''}</div>`;
+  }
   return '';
 }
 function logDetail(w) {
@@ -1066,12 +1086,14 @@ function weeklySeries(plan, today) {
 function summarize(plan, today) {
   const scheduled = list(plan).filter(w => w.type !== 'rest' && w.plan_week != null && !w.excluded);
   const count = st => scheduled.filter(w => statusOf(w, today) === st).length;
+  const whys = {};
+  scheduled.filter(w => statusOf(w, today) === 'skipped').forEach(w => { const k = SKIP_LABEL[w.skip_reason] ? w.skip_reason : ''; whys[k] = (whys[k] || 0) + 1; });
   const done = count('done'), skipped = count('skipped'), missed = count('missed'), upcoming = count('planned');
   const settled = done + skipped + missed;
   const all = list(plan);
   const dueNow = w => w.scheduled_date < today || (w.scheduled_date === today && w.status !== 'planned');
   return {
-    done, skipped, missed, upcoming, rate: settled ? done / settled : null,
+    done, skipped, missed, upcoming, whys, rate: settled ? done / settled : null,
     actualTotal: all.reduce((s, w) => s + actualDist(w), 0),
     plannedDue: all.filter(dueNow).reduce((s, w) => s + plannedDist(w), 0),
     plannedTotal: all.reduce((s, w) => s + plannedDist(w), 0)
@@ -1184,6 +1206,7 @@ function renderProgress() {
   const longText = `${longDone.length ? `Longest so far: ${num(Math.max(...longDone))} ${unit}.` : 'No long runs logged yet.'}${longPlan.length ? ` The plan peaks at ${num(Math.max(...longPlan))} ${unit}.` : ''}`;
   const thisWeek = rows.find(r => r.current);
   const weekText = thisWeek ? `This week: ${num(thisWeek.actual)} of ${num(thisWeek.planned)} ${unit}.` : `${num(s.actualTotal)} of ${num(s.plannedTotal)} ${unit} in total.`;
+  const skipWhy = Object.keys(s.whys).some(Boolean) && [...SKIP_REASONS, ['', 'no reason']].filter(([k]) => s.whys[k]).map(([k, l]) => `${s.whys[k]} ${l.toLowerCase()}`).join(' · ');
   const totalForParts = s.done + s.skipped + s.missed + s.upcoming || 1;
   const part = (cls, v) => (v ? `<i class="${cls}" style="flex:${v / totalForParts * 100} 1 0"></i>` : '');
   el.innerHTML = `
@@ -1194,7 +1217,7 @@ function renderProgress() {
       <div class="stats">
         <div class="stat hero"><span class="label">Completion</span><strong>${s.rate == null ? '–' : `${Math.round(s.rate * 100)}%`}</strong><span class="muted small">of workouts so far</span></div>
         <div class="stat"><span class="label">✓ Done</span><strong>${s.done}</strong></div>
-        <div class="stat"><span class="label">– Skipped</span><strong>${s.skipped}</strong></div>
+        <div class="stat"><span class="label">– Skipped</span><strong>${s.skipped}</strong>${skipWhy ? `<span class="muted small">${esc(skipWhy)}</span>` : ''}</div>
         <div class="stat"><span class="label">! Not logged</span><strong>${s.missed}</strong></div>
         <div class="stat"><span class="label">Upcoming</span><strong>${s.upcoming}</strong></div>
       </div>
@@ -1249,8 +1272,8 @@ function dataSection(plan) {
 }
 const csvCell = v => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function planToCsv(plan) {
-  const cols = ['week', 'day', 'type', 'distance', 'duration_min', 'target', 'notes', 'scheduled_date', 'status', 'actual_distance', 'actual_duration_min', 'effort', 'log_notes', 'smashrun_url'];
-  const rows = list(plan).map(w => [w.plan_week, w.plan_day, w.type, w.planned_distance, w.planned_duration_min, w.target, w.notes, w.scheduled_date, w.status, w.actual_distance, w.actual_duration_min, w.effort, w.log_notes, w.smashrun_url].map(csvCell).join(','));
+  const cols = ['week', 'day', 'type', 'distance', 'duration_min', 'target', 'notes', 'scheduled_date', 'status', 'actual_distance', 'actual_duration_min', 'effort', 'skip_reason', 'log_notes', 'smashrun_url'];
+  const rows = list(plan).map(w => [w.plan_week, w.plan_day, w.type, w.planned_distance, w.planned_duration_min, w.target, w.notes, w.scheduled_date, w.status, w.actual_distance, w.actual_duration_min, w.effort, w.skip_reason, w.log_notes, w.smashrun_url].map(csvCell).join(','));
   return [cols.join(','), ...rows].join('\n');
 }
 function backupJson() {
@@ -1268,7 +1291,8 @@ function cleanWorkout(w) {
     planned_distance: n(w.planned_distance), planned_duration_min: n(w.planned_duration_min), target: str(w.target), notes: str(w.notes),
     status: ['planned', 'done', 'skipped'].includes(w.status) ? w.status : 'planned', excluded: w.excluded === true,
     actual_distance: n(w.actual_distance), actual_duration_min: n(w.actual_duration_min),
-    effort: [1, 2, 3, 4, 5].includes(w.effort) ? w.effort : null, log_notes: str(w.log_notes), smashrun_url: str(w.smashrun_url)
+    effort: [1, 2, 3, 4, 5].includes(w.effort) ? w.effort : null, log_notes: str(w.log_notes), smashrun_url: str(w.smashrun_url),
+    skip_reason: w.status === 'skipped' && SKIP_LABEL[w.skip_reason] ? w.skip_reason : null
   };
   if (w.deleted === true) clean.deleted = true;
   return clean;
@@ -1426,6 +1450,7 @@ function openLog(wid) {
   $('f-dist').value = distVal ?? '';
   $('f-dur').value = durVal ?? '';
   setEffort(w.effort);
+  setReason(w.status === 'skipped' ? w.skip_reason : null);
   $('f-notes').value = w.log_notes || '';
   $('f-link').value = w.smashrun_url || '';
   $('sheet-delete').hidden = w.plan_week != null;
@@ -1451,6 +1476,9 @@ function openAdd(date) {
   syncSheet();
   openSheet();
 }
+function setReason(v) {
+  document.querySelectorAll('input[name=skip_reason]').forEach(r => { r.checked = r.value === v; });
+}
 function setEffort(v) {
   document.querySelectorAll('input[name=effort]').forEach(r => { r.checked = Number(r.value) === v; });
 }
@@ -1466,8 +1494,9 @@ function syncSheet() {
   const st = sheetStatus();
   $('actual-fields').style.display = st === 'done' ? 'grid' : 'none';
   $('notes-field').hidden = st === 'planned';
+  $('reason-field').hidden = st !== 'skipped';
   $('link-field').hidden = st !== 'done';
-  $('notes-label').textContent = st === 'skipped' ? 'Reason (optional)' : 'Notes';
+  $('notes-label').textContent = st === 'skipped' ? 'Notes (optional)' : 'Notes';
   $('form-error').hidden = true;
 }
 function openSheet() { const d = $('sheet'); if (!d.open) d.showModal(); }
@@ -1492,9 +1521,9 @@ function submitSheet() {
     if (link && !/^https:\/\/\S+$/i.test(link)) return formError('The Smashrun link should start with https://.');
   }
   const effortEl = document.querySelector('input[name=effort]:checked');
-  const fields = { status: st, actual_distance: null, actual_duration_min: null, effort: null, log_notes: '', smashrun_url: '' };
+  const fields = { status: st, actual_distance: null, actual_duration_min: null, effort: null, skip_reason: null, log_notes: '', smashrun_url: '' };
   if (st === 'done') Object.assign(fields, { actual_distance: dist, actual_duration_min: dur === null ? null : Math.round(dur), effort: effortEl ? Number(effortEl.value) : null, log_notes: $('f-notes').value.trim(), smashrun_url: link });
-  if (st === 'skipped') fields.log_notes = $('f-notes').value.trim();
+  if (st === 'skipped') Object.assign(fields, { skip_reason: document.querySelector('input[name=skip_reason]:checked')?.value || null, log_notes: $('f-notes').value.trim() });
   if (sh.mode === 'add') {
     const date = $('add-date').value;
     if (!date) return formError('Choose a date for this run.');
@@ -2093,6 +2122,11 @@ $('sheet').addEventListener('close', () => {
 });
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
 document.querySelectorAll('input[name=status]').forEach(r => r.addEventListener('change', syncSheet));
+/* A second tap on the chosen reason clears it. */
+document.querySelectorAll('input[name=skip_reason]').forEach(r => {
+  r.addEventListener('pointerdown', () => { r.dataset.was = r.checked ? '1' : ''; });
+  r.addEventListener('click', () => { if (r.dataset.was) r.checked = false; r.dataset.was = ''; });
+});
 ['csv', 'plan-name', 'race-date', 'unit'].forEach(id => $(id).addEventListener('input', renderPreview));
 $('preview').addEventListener('change', e => { if (e.target.id === 'exclude-past') excludeChoice = e.target.checked; });
 document.addEventListener('change', e => {
