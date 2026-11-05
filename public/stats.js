@@ -10,7 +10,8 @@
   const st = {
     index: null, loadError: '', loading: false,
     sync: null, syncError: '', tokenExpired: false, syncNote: '', timer: null,
-    unit: readUnit(), sort: { key: 'start', dir: -1 }, runId: null
+    unit: readUnit(), sort: { key: 'start', dir: -1 }, runId: null,
+    page: null, ach: null, achError: '', achLoading: false, achFilter: 'all'
   };
 
   /* ---------- Helpers (own copies, so this file stands alone) ---------- */
@@ -90,6 +91,7 @@
       } else if (job.result) {
         st.syncNote = syncSummary(job.result);
         details.clear();
+        st.ach = null; loadAch();
       }
       await load();
     }, 900);
@@ -307,6 +309,7 @@
   function render() {
     const root = el();
     if (!root || root.hidden) return;
+    if (st.page === 'achievements') return renderAchievements(root);
     if (st.runId) return renderRun(root, st.runId);
     if (!st.index) {
       root.innerHTML = st.loadError
@@ -324,6 +327,7 @@
     const wk = weekly(list, t, st.index.since), wkMax = Math.max(...wk.map(r => r.value));
     root.innerHTML = `${head()}
       <section class="stats">${periods(list, t, st.index.since).map(tile).join('')}</section>
+      ${achSummary()}
       <div class="charts">
         <section class="chart-card full"><h2>Weekly distance</h2>
           <p class="muted">${wkMax > 0 ? `Biggest week: ${one(wkMax)} ${esc(st.unit)}.` : 'No runs in these weeks.'} Shaded: this week.</p>
@@ -337,6 +341,95 @@
         ${table(list)}</section>`;
     drawWeekly(document.getElementById('stats-weekly'), wk);
     drawPace(document.getElementById('stats-pace'), list);
+  }
+
+  /* ---------- Achievements: computed by run_smooth from your runs since ACH_SINCE ---------- */
+  async function loadAch() {
+    if (st.achLoading) return;
+    st.achLoading = true;
+    try { st.ach = await api('achievements'); st.achError = ''; }
+    catch (e) { st.achError = e.message; }
+    st.achLoading = false;
+    render();
+  }
+  const achList = () => (st.ach && st.ach.achievements) || [];
+  const lastEarned = a => a.earned[a.earned.length - 1];
+  function unitWord(n, unit) {
+    if (!unit) return '';
+    if (n !== 1) return unit;
+    return unit.endsWith('ies') ? unit.slice(0, -3) + 'y' : unit.endsWith('s') ? unit.slice(0, -1) : unit;
+  }
+  function amount(v, unit) {
+    if (v == null) return '–';
+    if (unit === 'time') return clock(v);
+    if (unit === 'mi') return `${one(v)} mi`;
+    if (unit === 'ft') return `${Math.round(v).toLocaleString('en-US')} ft`;
+    return `${Number.isInteger(v) ? v.toLocaleString('en-US') : one(v)} ${unitWord(v, unit)}`.trim();
+  }
+  /* How close you are to the next level, 0 to 1, or null when there's nothing to measure. */
+  function ratio(a) {
+    if (a.next == null || a.value == null || !a.unit) return null;
+    /* Times: each 1% you'd need to speed up costs 4% of the bar, so 6% slower than the
+       target fills about three-quarters of it and 25% slower shows nothing. */
+    if (a.lower) return a.value > 0 ? Math.max(0, Math.min(1, 1 - (a.value / a.next - 1) * 4)) : null;
+    return a.value > 0 ? Math.min(1, a.value / a.next) : 0;
+  }
+  function progressText(a) {
+    if (a.next == null || !a.unit) return '';
+    if (a.lower) return a.value == null ? `Needs under ${clock(a.next)}` : `Best ${clock(a.value)} · needs under ${clock(a.next)}`;
+    return `${amount(a.value || 0, a.unit)} of ${amount(a.next, a.unit)}`;
+  }
+  function achCard(a) {
+    const got = a.earned.length > 0, last = got ? lastEarned(a) : null, levels = a.levels.length;
+    const when = last ? `<a href="#stats/${last.run}">${esc(fmtDate(last.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>` : '';
+    let status = '';
+    if (levels) {
+      status = `<div class="pips" aria-label="Level ${a.earned.length} of ${levels}">${a.levels.map((_, i) => `<i class="${i < a.earned.length ? 'on' : ''}"></i>`).join('')}</div>
+        <span class="small">${got ? `Level ${a.earned.length} of ${levels} · ${when}` : `Level 0 of ${levels}`}</span>`;
+    } else if (got) {
+      status = `<span class="small earned-on">Earned ${when}</span>`;
+    }
+    const r = ratio(a), prog = progressText(a);
+    const bar = a.next != null && r != null && prog ? `<div class="track" role="img" aria-label="${esc(prog)}"><i style="width:${Math.round(r * 100)}%"></i></div><span class="muted small">${esc(prog)}</span>` : '';
+    return `<article class="ach ${got ? 'got' : ''}"><h3>${esc(a.name)}</h3><p class="small">${esc(a.description)}</p>${status}${bar}</article>`;
+  }
+  function achSummary() {
+    if (st.achError) return `<section class="ach-summary"><h2>Achievements</h2><p class="muted small">${esc(st.achError)}</p></section>`;
+    if (!st.ach) return '';
+    const list = achList(), got = list.filter(a => a.earned.length);
+    const recent = [...got].sort((a, b) => lastEarned(b).date.localeCompare(lastEarned(a).date) || a.name.localeCompare(b.name)).slice(0, 4);
+    return `<section class="ach-summary"><div class="runs-head"><h2>Achievements</h2><span class="muted small">${got.length} of ${list.length} earned</span><a class="go" href="#stats/achievements">See all →</a></div>
+      ${recent.length ? `<div class="ach-grid">${recent.map(achCard).join('')}</div>` : '<p class="muted">None yet. They’ll appear here as you run.</p>'}</section>`;
+  }
+  function renderAchievements(root) {
+    const back = '<a class="back" href="#stats">← Stats</a>';
+    if (!st.ach) { root.innerHTML = `${back}${st.achError ? `<p class="notice" role="alert">${esc(st.achError)}</p>` : '<p class="muted">Loading achievements…</p>'}`; return; }
+    const list = achList(), got = list.filter(a => a.earned.length), f = st.achFilter;
+    const shown = list.filter(a => f === 'all' || (f === 'earned' ? a.earned.length : !a.earned.length || (a.levels.length && a.next != null)));
+    const recent = [...got].sort((a, b) => lastEarned(b).date.localeCompare(lastEarned(a).date)).slice(0, 6);
+    const near = list.filter(a => ratio(a) != null && ratio(a) > 0 && ratio(a) < 1).sort((a, b) => ratio(b) - ratio(a)).slice(0, 6);
+    const groups = [];
+    shown.forEach(a => { let g = groups.find(x => x.name === a.group); if (!g) groups.push(g = { name: a.group, items: [] }); g.items.push(a); });
+    const seg = [['all', 'All'], ['earned', 'Earned'], ['todo', 'To go']].map(([v, l]) => `<label><input type="radio" name="ach-filter" value="${v}" ${f === v ? 'checked' : ''}><span>${l}</span></label>`).join('');
+    const since = st.ach.since ? fmtDate(st.ach.since, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const later = st.ach.later || [];
+    root.innerHTML = `${back}
+      <div class="runstats-head"><div><h1>Achievements</h1><p class="muted">${got.length} of ${list.length} earned, from ${plural(st.ach.runs, 'run')}${since ? ` since ${esc(since)}` : ''}.</p></div>
+        <div class="seg ach-seg" role="radiogroup" aria-label="Show">${seg}</div></div>
+      ${f === 'all' && recent.length ? `<section class="ach-block"><h2>Recently earned</h2><div class="ach-grid">${recent.map(achCard).join('')}</div></section>` : ''}
+      ${f !== 'earned' && near.length ? `<section class="ach-block"><h2>Nearly there</h2><div class="ach-grid">${near.map(achCard).join('')}</div></section>` : ''}
+      ${groups.map(g => {
+        const all = list.filter(a => a.group === g.name);
+        return `<section class="ach-block"><div class="runs-head"><h2>${esc(g.name)}</h2><span class="muted small">${all.filter(a => a.earned.length).length} of ${all.length}</span></div><div class="ach-grid">${g.items.map(achCard).join('')}</div></section>`;
+      }).join('') || '<p class="muted">Nothing here yet.</p>'}
+      ${later.length ? `<details class="numbers"><summary>${plural(later.length, 'more achievement')} coming later</summary>
+        <ul class="later-list">${later.map(a => `<li><strong>${esc(a.name)}</strong> · ${esc(a.description)} <span class="muted small">(needs ${esc(a.needs)})</span></li>`).join('')}</ul></details>` : ''}`;
+  }
+  function runAchievements(id) {
+    const hits = [];
+    achList().forEach(a => a.earned.forEach((e, i) => { if (e.run === id) hits.push({ a, level: a.levels.length ? i + 1 : null }); }));
+    if (!hits.length) return '';
+    return `<section class="ach-block"><h2>Earned on this run</h2><div class="ach-chips">${hits.map(h => `<a class="ach-chip" href="#stats/achievements" title="${esc(h.a.description)}">${esc(h.a.name)}${h.level ? ` <span class="muted">· level ${h.level}</span>` : ''}</a>`).join('')}</div></section>`;
   }
 
   /* ---------- One run: #stats/<id> ---------- */
@@ -554,6 +647,7 @@
         ${cadAvg ? `<div class="stat"><span class="label">Cadence</span><strong>${cadAvg}<small> spm</small></strong></div>` : ''}
       </section>
       ${weather || a.notes ? `<p class="muted">${esc(weather)}${a.notes ? `${weather ? '<br>' : ''}${esc(a.notes)}` : ''}</p>` : ''}
+      ${runAchievements(id)}
       ${s ? `<div class="run-grid">
         <section class="chart-card"><h2>Route</h2><div class="chart route" id="run-route"></div>
           <div class="chart-key"><span style="--k:var(--good)"><i class="bar dot"></i>Start</span><span style="--k:var(--primary)"><i class="bar dot"></i>Finish</span><span>Numbers: each ${esc(st.unit)}</span></div></section>
@@ -593,6 +687,7 @@
     }
   });
   document.addEventListener('change', e => {
+    if (e.target.name === 'ach-filter') { st.achFilter = e.target.value; render(); return; }
     if (e.target.name !== 'stats-unit') return;
     st.unit = e.target.value === 'km' ? 'km' : 'mi';
     saveUnit(st.unit);
@@ -604,8 +699,11 @@
   window.MileStats = {
     /* sub is the part after #stats/, a run's ID for its own page. */
     show(sub) {
+      st.page = sub === 'achievements' ? 'achievements' : null;
       st.runId = /^\d{1,12}$/.test(sub || '') ? Number(sub) : null;
+      if (!st.ach) loadAch();
       render();
+      if (st.page) return;
       if (st.runId) { loadRun(st.runId); if (!st.index && !st.loading) load(); return; }
       if (!st.loading) load();
       if (!st.sync) checkSync();

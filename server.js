@@ -180,6 +180,7 @@ async function proxySmooth(req, res, sub, routes = SMOOTH_ROUTES) {
 async function handleApi(req, res, pathname) {
   if (pathname.startsWith('/api/smooth/')) return proxySmooth(req, res, pathname.slice('/api/smooth'.length));
   if (pathname === '/api/runs' || pathname.startsWith('/api/runs/')) return proxySmooth(req, res, pathname.slice('/api'.length), RUNS_ROUTES);
+  if (pathname === '/api/achievements') return proxySmooth(req, res, '/achievements', [['GET', /^\/achievements$/]]);
   if (pathname === '/api/plans') {
     if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' });
     return send(res, 200, listPlans());

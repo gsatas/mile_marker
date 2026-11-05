@@ -303,6 +303,27 @@ details.numbers .scroll { margin-top: 10px; }
 }
 /* Phones show date, distance, time and pace; climb and temperature need a wider screen. */
 @media (max-width: 479px) { .run-table .wide { display: none; } }
+/* Achievements (#stats/achievements, plus a summary on Stats and a list on each run) */
+.ach-summary, .ach-block { display: grid; gap: 12px; }
+.ach-summary h2, .ach-block h2 { font: 800 24px/1.1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+.runs-head .go { margin-left: auto; font-weight: 600; text-decoration: none; }
+.ach-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.ach { display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.ach h3 { font: 800 19px/1.1 var(--display); text-transform: uppercase; letter-spacing: .02em; color: var(--muted); }
+.ach p { color: var(--muted); }
+.ach.got { background: var(--surface); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.ach.got h3 { color: var(--accent); }
+.ach.got p { color: var(--fg); }
+.ach .track { height: 6px; }
+.earned-on { font-weight: 600; }
+.pips { display: flex; gap: 4px; }
+.pips i { flex: 1; max-width: 26px; height: 6px; border-radius: 3px; background: var(--sunk); }
+.pips i.on { background: var(--accent); }
+.ach-seg { width: 240px; }
+.ach-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ach-chip { padding: 6px 12px; border-radius: 999px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--fg); text-decoration: none; font-weight: 600; font-size: 14px; }
+.later-list { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+
 /* One run (#stats/<id>) */
 .back { font-weight: 600; text-decoration: none; justify-self: start; }
 .run-facts { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
