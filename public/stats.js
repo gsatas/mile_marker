@@ -122,9 +122,29 @@
         st.syncNote = syncSummary(job.result);
         details.clear();
         st.ach = null; loadAch();
+        if (job.result.earned && job.result.earned.length) showEarned(job.result.earned);
       }
       await load();
     }, 900);
+  }
+  /* Pop-up after a sync: the achievement levels its new runs earned (worked out by run_smooth). */
+  function showEarned(list) {
+    let d = document.getElementById('ach-pop');
+    if (!d) {
+      d = document.createElement('dialog');
+      d.id = 'ach-pop';
+      d.setAttribute('aria-labelledby', 'ach-pop-title');
+      d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close], a')) d.close(); });
+      document.body.appendChild(d);
+    }
+    const items = list.slice(0, 8).map(a => `<li class="ach got"><h3>${esc(a.name)}</h3><p class="small">${esc(a.description)}</p>
+      <span class="small">${a.levels > 1 ? `Level ${a.level} of ${a.levels} · ` : ''}<a href="#stats/${a.run}">${esc(runDay(a.date))}</a></span></li>`).join('');
+    const more = list.length > 8 ? `<p class="muted small">And ${plural(list.length - 8, 'more')}.</p>` : '';
+    d.innerHTML = `<div class="sheet ach-pop"><h2 id="ach-pop-title">${list.length === 1 ? 'Achievement earned' : `${list.length} achievements earned`}</h2>
+      <ul>${items}</ul>${more}
+      <div class="sheet-actions"><a class="btn" href="#stats/achievements">See all achievements</a><button class="btn primary" type="button" data-close>Nice</button></div></div>`;
+    if (!d.open) d.showModal();
+    d.querySelector('[data-close]').focus();
   }
   function syncSummary(r) {
     const parts = [];
