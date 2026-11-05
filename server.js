@@ -25,7 +25,9 @@ const STATIC = {
   '/favicon-32.png': ['favicon-32.png', 'image/png'],
   '/icon-180.png': ['icon-180.png', 'image/png'],
   '/icon-192.png': ['icon-192.png', 'image/png'],
-  '/icon-512.png': ['icon-512.png', 'image/png']
+  '/icon-512.png': ['icon-512.png', 'image/png'],
+  '/maskable-192.png': ['maskable-192.png', 'image/png'],
+  '/maskable-512.png': ['maskable-512.png', 'image/png']
 };
 const CSP = [
   "default-src 'self'",
