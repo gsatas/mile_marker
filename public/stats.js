@@ -806,6 +806,6 @@
       if (!st.sync) checkSync();
     },
     /* Settings changed: fetch achievements again next time they're shown. */
-    refreshAchievements() { st.ach = null; }
+    refreshAchievements() { st.ach = null; details.clear(); }
   };
 })();
