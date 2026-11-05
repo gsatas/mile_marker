@@ -217,9 +217,10 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width:
 .seg span { display: block; padding: 10px 4px; font-weight: 600; font-size: 15px; }
 .seg input:checked + span { background: var(--fg); color: var(--bg); }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -3px; }
-.seg.grid3 { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
-.seg.grid3 span { height: 100%; display: grid; place-items: center; }
-.seg.grid3 label { border-left: 0; } .seg.grid3 label:not(:nth-child(3n+1)) { border-left: 1px solid var(--line); } .seg.grid3 label:nth-child(n+4) { border-top: 1px solid var(--line); }
+.seg.grid4 { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
+.seg.grid4 span { height: 100%; display: grid; place-items: center; }
+.seg.grid4 label { border-left: 0; } .seg.grid4 label:not(:nth-child(4n+1)) { border-left: 1px solid var(--line); } .seg.grid4 label:nth-child(n+5) { border-top: 1px solid var(--line); }
+.seg.grid4 label:last-child:nth-child(4n+3) { grid-column: span 2; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 .sheet-actions .spacer { flex: 1; }
@@ -508,9 +509,10 @@ Plan:</pre>
 
     <fieldset id="reason-field" hidden>
       <legend>Why was it skipped?</legend>
-      <div class="seg grid3" id="reason-seg">
+      <div class="seg grid4" id="reason-seg">
         <label><input type="radio" name="skip_reason" value="sick"><span>Sick</span></label>
-        <label><input type="radio" name="skip_reason" value="sore"><span>Sore or injured</span></label>
+        <label><input type="radio" name="skip_reason" value="sore"><span>Sore</span></label>
+        <label><input type="radio" name="skip_reason" value="injured"><span>Injured</span></label>
         <label><input type="radio" name="skip_reason" value="tired"><span>Tired</span></label>
         <label><input type="radio" name="skip_reason" value="busy"><span>Busy</span></label>
         <label><input type="radio" name="skip_reason" value="weather"><span>Weather</span></label>
@@ -578,7 +580,7 @@ const fmt = (iso, opts) => new Date(toUtc(iso)).toLocaleDateString('en-US', { ti
 const fmtDay = iso => fmt(iso, { weekday: 'short', month: 'short', day: 'numeric' });
 const fmtShort = iso => fmt(iso, { month: 'short', day: 'numeric' });
 const num = n => { const r = Math.round(n * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1); };
-const SKIP_REASONS = [['sick', 'Sick'], ['sore', 'Sore or injured'], ['tired', 'Tired'], ['busy', 'Busy'], ['weather', 'Weather'], ['other', 'Other']];
+const SKIP_REASONS = [['sick', 'Sick'], ['sore', 'Sore'], ['injured', 'Injured'], ['tired', 'Tired'], ['busy', 'Busy'], ['weather', 'Weather'], ['other', 'Other']];
 const SKIP_LABEL = Object.fromEntries(SKIP_REASONS);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
