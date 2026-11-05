@@ -681,10 +681,11 @@
   }
   /* A faint street map behind the route, from run_smooth's local copy of OpenStreetMap. Drawn
      once it arrives; if it doesn't (no map for that area, or the smoother is down) the route
-     stands on its own. The box is rounded out to 1e-4° so redraws hit the browser's cache. */
-  const streetCache = new Map();
+     stands on its own. Inside the box it's drawn as is; past the edge (the svg doesn't clip) a
+     fainter copy fades out over HALO px. The box is rounded out to 1e-4° so redraws hit the cache. */
+  const streetCache = new Map(), HALO = 44;
   function drawStreets(svg, width, height, unP, P) {
-    const [n, w] = unP(0, 0), [s, e] = unP(width, height);
+    const [n, w] = unP(-HALO, -HALO), [s, e] = unP(width + HALO, height + HALO);
     const box = [Math.floor(s * 1e4) / 1e4, Math.floor(w * 1e4) / 1e4, Math.ceil(n * 1e4) / 1e4, Math.ceil(e * 1e4) / 1e4];
     if (box[2] - box[0] > 0.4 || box[3] - box[1] > 0.4) return;
     const key = box.map(v => v.toFixed(4)).join(',');
@@ -700,10 +701,22 @@
         }
         d[way[0]] += part;
       }
+      const paths = `<path class="st-path" d="${d[2]}"/><path class="st-street" d="${d[1]}"/><path class="st-major" d="${d[0]}"/>`;
+      const H = HALO, outer = `x="${-H}" y="${-H}" width="${width + 2 * H}" height="${height + 2 * H}"`;
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('class', 'streets');
       g.setAttribute('aria-hidden', 'true');
-      g.innerHTML = `<path class="st-path" d="${d[2]}"/><path class="st-street" d="${d[1]}"/><path class="st-major" d="${d[0]}"/>`;
+      /* The halo's mask: the box blurred outwards, with the box itself cut out so the two
+         layers don't stack inside it. */
+      g.innerHTML = `<defs>
+          <clipPath id="st-in"><rect width="${width}" height="${height}"/></clipPath>
+          <filter id="st-blur" ${outer} filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="${H / 3}"/></filter>
+          <mask id="st-fade" maskUnits="userSpaceOnUse" ${outer}>
+            <rect width="${width}" height="${height}" fill="#fff" filter="url(#st-blur)"/>
+            <rect width="${width}" height="${height}" fill="#000"/>
+          </mask></defs>
+        <g class="st-halo" mask="url(#st-fade)">${paths}</g>
+        <g clip-path="url(#st-in)">${paths}</g>`;
       svg.insertBefore(g, svg.firstChild);
     });
   }
