@@ -170,6 +170,8 @@ const RUNS_ROUTES = [
   ['POST', /^\/runs\/sync$/],
   ['GET', /^\/runs\/\d{1,12}$/]
 ];
+const COORD = '-?\\d{1,3}(?:\\.\\d{1,6})?';
+const STREETS_ROUTES = [['GET', new RegExp(`^/streets/${COORD},${COORD},${COORD},${COORD}$`)]];
 async function proxySmooth(req, res, sub, routes = SMOOTH_ROUTES) {
   if (!routes.some(([m, re]) => m === req.method && re.test(sub))) return send(res, 404, { error: 'Not found.' });
   if (!SMOOTHER_URL) return send(res, 503, { error: 'The smoother isn’t set up on this server.' });
@@ -177,13 +179,17 @@ async function proxySmooth(req, res, sub, routes = SMOOTH_ROUTES) {
   const upstream = http.request(`${SMOOTHER_URL}${sub}`, {
     method: req.method,
     timeout: 15000,
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }
+    headers: body === undefined
+      ? (/\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) ? { 'Accept-Encoding': 'gzip' } : {})
+      : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }
   }, up => {
     const type = String(up.headers['content-type'] || '');
-    res.writeHead(up.statusCode, {
+    const head = {
       'Content-Type': type.startsWith('image/png') ? 'image/png' : 'application/json; charset=utf-8',
       'Cache-Control': up.headers['cache-control'] || 'no-store'
-    });
+    };
+    if (up.headers['content-encoding'] === 'gzip') { head['Content-Encoding'] = 'gzip'; head.Vary = 'Accept-Encoding'; }
+    res.writeHead(up.statusCode, head);
     up.pipe(res);
   });
   upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
@@ -195,6 +201,8 @@ async function proxySmooth(req, res, sub, routes = SMOOTH_ROUTES) {
 async function handleApi(req, res, pathname) {
   if (pathname.startsWith('/api/smooth/')) return proxySmooth(req, res, pathname.slice('/api/smooth'.length));
   if (pathname === '/api/runs' || pathname.startsWith('/api/runs/')) return proxySmooth(req, res, pathname.slice('/api'.length), RUNS_ROUTES);
+  /* A light street map for a box, drawn behind a run's route (run_smooth's local map store). */
+  if (pathname.startsWith('/api/streets/')) return proxySmooth(req, res, pathname.slice('/api'.length), STREETS_ROUTES);
   if (pathname === '/api/achievements') return proxySmooth(req, res, '/achievements', [['GET', /^\/achievements$/]]);
   if (pathname === '/api/settings') {
     if (req.method === 'GET') return send(res, 200, readSettings());

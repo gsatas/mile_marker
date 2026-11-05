@@ -343,6 +343,10 @@ details.numbers .scroll { margin-top: 10px; }
 .run-grid { display: grid; gap: 28px 32px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 900px) { .run-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; } }
 .route { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.route .streets path { fill: none; stroke: var(--muted); stroke-linecap: round; stroke-linejoin: round; }
+.route .streets .st-major { stroke-width: 1.6; opacity: .32; }
+.route .streets .st-street { stroke-width: 1; opacity: .22; }
+.route .streets .st-path { stroke-width: .8; opacity: .2; stroke-dasharray: 2 2; }
 .split-table { max-height: 460px; }
 .split-table td.n, .split-table th.n { text-align: right; }
 .split-table tr.best td { color: var(--accent); font-weight: 700; }

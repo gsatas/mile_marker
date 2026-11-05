@@ -679,6 +679,34 @@
     };
     host.onpointermove = move; host.onpointerdown = move; host.onpointerleave = () => setCursor(null);
   }
+  /* A faint street map behind the route, from run_smooth's local copy of OpenStreetMap. Drawn
+     once it arrives; if it doesn't (no map for that area, or the smoother is down) the route
+     stands on its own. The box is rounded out to 1e-4° so redraws hit the browser's cache. */
+  const streetCache = new Map();
+  function drawStreets(svg, width, height, unP, P) {
+    const [n, w] = unP(0, 0), [s, e] = unP(width, height);
+    const box = [Math.floor(s * 1e4) / 1e4, Math.floor(w * 1e4) / 1e4, Math.ceil(n * 1e4) / 1e4, Math.ceil(e * 1e4) / 1e4];
+    if (box[2] - box[0] > 0.4 || box[3] - box[1] > 0.4) return;
+    const key = box.map(v => v.toFixed(4)).join(',');
+    if (!streetCache.has(key)) streetCache.set(key, fetch(`api/streets/${key}`).then(r => (r.ok ? r.json() : null)).catch(() => null));
+    streetCache.get(key).then(map => {
+      if (!map || !map.ways || !map.ways.length || !svg.isConnected) return;
+      const d = ['', '', ''];
+      for (const way of map.ways) {
+        let la = way[1], lo = way[2], [x, y] = P(la / 1e5, lo / 1e5), part = `M${x.toFixed(1)} ${y.toFixed(1)}`;
+        for (let i = 3; i < way.length; i += 2) {
+          la += way[i]; lo += way[i + 1]; [x, y] = P(la / 1e5, lo / 1e5);
+          part += `L${x.toFixed(1)} ${y.toFixed(1)}`;
+        }
+        d[way[0]] += part;
+      }
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'streets');
+      g.setAttribute('aria-hidden', 'true');
+      g.innerHTML = `<path class="st-path" d="${d[2]}"/><path class="st-street" d="${d[1]}"/><path class="st-major" d="${d[0]}"/>`;
+      svg.insertBefore(g, svg.firstChild);
+    });
+  }
   /* The GPS track as a line, north up, with a marker at each mile or km. No map tiles. */
   function drawRoute(host, s, splits) {
     const pts = [];
@@ -709,6 +737,7 @@
     svg += `<circle cx="${ex}" cy="${ey}" r="6" fill="var(--primary)" stroke="var(--bg)" stroke-width="2"/><circle cx="${sx}" cy="${sy}" r="6" fill="var(--good)" stroke="var(--bg)" stroke-width="2"/>
       <circle class="cdot" r="6" fill="var(--fg)" stroke="var(--bg)" stroke-width="2" visibility="hidden"/></svg>`;
     host.innerHTML = svg;
+    drawStreets(host.querySelector('svg'), width, height, (x, y) => [-((y - oy) / sc + minY), ((x - ox) / sc + minX) / kx], P);
     const dot = host.querySelector('.cdot');
     cursorHooks.push(x => {
       const la = x == null ? null : interp(s, s.lat, x), lo = x == null ? null : interp(s, s.lon, x);

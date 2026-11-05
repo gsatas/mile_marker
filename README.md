@@ -117,7 +117,7 @@ from your plan and never changes it.
 
 Tap **Sync now** to copy new runs. Syncing only reads from Smashrun. It copies runs since
 `SYNC_SINCE` in run_smooth's `docker-compose.yml`. The mi/km switch is remembered on each device.
-Mile Marker forwards `/api/runs`, `/api/runs/<id>`, `/api/runs/sync` and `/api/achievements` to run_smooth; see "Run
+Mile Marker forwards `/api/runs`, `/api/runs/<id>`, `/api/runs/sync`, `/api/achievements` and `/api/streets/<box>` (the faint street map behind a run's route) to run_smooth; see "Run
 copy" in its README.
 
 ## Good to know
