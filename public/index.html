@@ -1908,6 +1908,9 @@ function writeBox(r, show) {
   }
   const failed = w && w.status === 'error' ? `<p class="form-error">${esc(capital(w.error))}</p>` : '';
   const used = w && w.kind === 'replace';
+  /* Smashrun won't take back runs ten years old or more, and a replace deletes first. */
+  if (r.blocked && !used) return `<section class="write-box"><h2>Change on Smashrun</h2>
+    <p class="notice">${esc(r.blocked)}</p>${failed}</section>`;
   return `<section class="write-box"><h2>Change on Smashrun</h2>
     ${used ? '' : `<p class="small">Replace deletes run ${esc(r.activity_id)} on Smashrun and uploads the smoothed version, ${show(r.distance.new_m)}. Your notes stay. The original is saved on the server, and you can restore it from here afterwards.${r.is_race ? ' Smashrun clears the race flag on upload, so you’ll need to flag it as a race again.' : ''}</p>`}
     ${r.restorable ? `<p class="small">This run was written by the smoother. Restore puts the original recording back.</p>` : ''}
