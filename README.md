@@ -106,11 +106,17 @@ then follow the web service steps in run_smooth's README. Mile Marker finds it a
 `http://run-smooth:8000`; set `SMOOTHER_URL` to change that. Without it, the rest of the app
 works as usual and the tab says the smoother isn't running.
 
-## Run copy (in progress)
+## Stats tab (optional)
 
-run_smooth also keeps a local copy of your Smashrun runs, for a stats view still to come.
-Mile Marker forwards `/api/runs`, `/api/runs/<id>` and `/api/runs/sync` (GET for status, POST to
-sync now) to it. Syncing only reads from Smashrun. See "Run copy" in run_smooth's README.
+The Stats tab shows your Smashrun runs from a copy kept on this server by
+[run_smooth](../run_smooth): this week, month and year against the same stretch before, weekly
+distance, pace over time and a sortable list of runs. It's separate from your plan and never
+changes it.
+
+Tap **Sync now** to copy new runs. Syncing only reads from Smashrun. It copies runs since
+`SYNC_SINCE` in run_smooth's `docker-compose.yml`. The mi/km switch is remembered on each device.
+Mile Marker forwards `/api/runs`, `/api/runs/<id>` and `/api/runs/sync` to run_smooth; see "Run
+copy" in its README.
 
 ## Good to know
 
