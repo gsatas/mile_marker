@@ -60,6 +60,8 @@ Connect your phone to Tailscale and open the address in your browser.
 - **iPhone:** In Safari, tap Share, then Add to Home Screen.
 - **Android:** In Chrome, open the menu, then tap Add to Home screen or Install app.
 
+Phones copy the icon when you add the app, so after an icon change, remove it from the home screen and add it again.
+
 ## Move your data from the Claude version
 
 1. In the Claude version, open **Progress** and choose **Download backup (JSON)**.
@@ -108,6 +110,7 @@ works as usual and the tab says the smoother isn't running.
 
 - **Access:** There is no login. Anyone who can reach the server's address on your tailnet can see and change your data, so check who you share that machine with.
 - **Fonts:** The page loads its fonts from Google Fonts when it can, which means your browser contacts Google. Without that connection, it uses system fonts and works the same way.
+- **Icons:** `tools/icons.js` draws every icon in `public/`. The header of that file explains how to run it.
 - **Connection:** Your device needs Tailscale connected to open the app or save changes. Offline use isn't supported.
 
 ## Troubleshooting
