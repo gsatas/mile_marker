@@ -683,7 +683,7 @@
      once it arrives; if it doesn't (no map for that area, or the smoother is down) the route
      stands on its own. Inside the box it's drawn as is; past the edge (the svg doesn't clip) a
      fainter copy fades out over HALO px. The box is rounded out to 1e-4° so redraws hit the cache. */
-  const streetCache = new Map(), HALO = 44;
+  const streetCache = new Map(), HALO = 100;
   function drawStreets(svg, width, height, unP, P) {
     const [n, w] = unP(-HALO, -HALO), [s, e] = unP(width + HALO, height + HALO);
     const box = [Math.floor(s * 1e4) / 1e4, Math.floor(w * 1e4) / 1e4, Math.ceil(n * 1e4) / 1e4, Math.ceil(e * 1e4) / 1e4];
