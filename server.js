@@ -62,6 +62,39 @@ function cleanSettings(v) {
   };
 }
 
+/* Shoes (public/stats.js): each pair, and which shoes a run was in when it isn't the automatic
+   choice (the newest pair started on or before the run's date and not yet retired). Distances
+   are in metres. A run id maps to a shoe id, or to "none". */
+const SHOES_FILE = path.join(DATA_DIR, 'shoes.json');
+function readShoes() {
+  try { return cleanShoes(JSON.parse(fs.readFileSync(SHOES_FILE, 'utf8'))); } catch (e) { return cleanShoes({}); }
+}
+function cleanShoes(v) {
+  const s = isObject(v) ? v : {};
+  const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, SHOE_ID = /^[a-z0-9]{4,24}$/;
+  const text = (x, n) => (typeof x === 'string' ? x.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '');
+  const metres = (x, lo, hi) => (typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi ? Math.round(x) : null);
+  const shoes = [], ids = new Set();
+  for (const x of Array.isArray(s.shoes) ? s.shoes.slice(0, 200) : []) {
+    if (!isObject(x) || !SHOE_ID.test(x.id || '') || ids.has(x.id) || !DAY.test(x.started || '')) continue;
+    const name = text(x.name, 80);
+    if (!name) continue;
+    ids.add(x.id);
+    shoes.push({
+      id: x.id, name, size: text(x.size, 20), inserts: text(x.inserts, 80), notes: text(x.notes, 300),
+      started: x.started, retired: DAY.test(x.retired || '') && x.retired >= x.started ? x.retired : null,
+      limit_m: metres(x.limit_m, 1000, 5e6), start_m: metres(x.start_m, 0, 5e6) || 0
+    });
+  }
+  const runs = {};
+  if (isObject(s.runs)) {
+    for (const [k, val] of Object.entries(s.runs).slice(0, 20000)) {
+      if (/^\d{1,12}$/.test(k) && (val === 'none' || ids.has(val))) runs[k] = val;
+    }
+  }
+  return { shoes, runs };
+}
+
 /* Nested objects merge; anything else, arrays included, replaces the field. */
 function merge(target, patch) {
   for (const key of Object.keys(patch)) {
@@ -210,6 +243,14 @@ async function handleApi(req, res, pathname) {
     const settings = cleanSettings(await readJson(req));
     writeAtomic(SETTINGS_FILE, JSON.stringify(settings, null, 2));
     return send(res, 200, settings);
+  }
+  if (pathname === '/api/shoes') {
+    if (req.method === 'GET') return send(res, 200, readShoes());
+    if (req.method !== 'PUT') return send(res, 405, { error: 'Method not allowed.' });
+    const shoes = cleanShoes(await readJson(req));
+    writeAtomic(SHOES_FILE, JSON.stringify(shoes, null, 2));
+    broadcast();
+    return send(res, 200, shoes);
   }
   if (pathname === '/api/plans') {
     if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' });

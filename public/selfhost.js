@@ -137,6 +137,7 @@
   if (window.EventSource) {
     const events = new EventSource('api/events');
     events.addEventListener('change', refresh);
+    events.addEventListener('change', () => { if (window.MileStats && window.MileStats.refreshShoes) window.MileStats.refreshShoes(); });
     events.addEventListener('open', refresh);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

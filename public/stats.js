@@ -11,7 +11,8 @@
     index: null, loadError: '', loading: false,
     sync: null, syncError: '', tokenExpired: false, syncNote: '', timer: null,
     unit: readUnit(), range: readRange(), sort: { key: 'start', dir: -1 }, runId: null,
-    page: null, ach: null, achError: '', achLoading: false, achFilter: 'all'
+    page: null, ach: null, achError: '', achLoading: false, achFilter: 'all',
+    shoes: null, shoesError: '', shoeEdit: null, shoeFormError: ''
   };
 
   /* ---------- Helpers (own copies, so this file stands alone) ---------- */
@@ -373,6 +374,7 @@
     const root = el();
     if (!root || root.hidden) return;
     if (st.page === 'achievements') return renderAchievements(root);
+    if (st.page === 'shoes') return renderShoes(root);
     if (st.runId) return renderRun(root, st.runId);
     if (!st.index) {
       root.innerHTML = st.loadError
@@ -390,6 +392,7 @@
     root.innerHTML = `${head()}
       <section class="stats">${periods(list, t, st.index.since).map(tile).join('')}</section>
       ${achSummary()}
+      ${shoesSummary()}
       <div class="charts">
         <section class="chart-card full"><h2>Weekly distance</h2>
           <p class="muted">${wkMax > 0 ? `Biggest week: ${one(wkMax)} ${esc(st.unit)}.` : 'No runs in these weeks.'} Shaded: this week.</p>
@@ -536,6 +539,105 @@
     achList().forEach(a => a.earned.forEach((e, i) => { if (e.run === id) hits.push({ a, level: a.levels.length ? i + 1 : null }); }));
     if (!hits.length) return '';
     return `<section class="ach-block"><h2>Earned on this run</h2><div class="ach-chips">${hits.map(h => `<a class="ach-chip" href="#stats/achievements" title="${esc(h.a.description)}">${esc(h.a.name)}${h.level ? ` <span class="muted">· level ${h.level}</span>` : ''}</a>`).join('')}</div></section>`;
+  }
+
+  /* ---------- Shoes: stored by Mile Marker (/api/shoes), distances from the run copy ---------- */
+  async function loadShoes() {
+    try { st.shoes = await api('shoes'); st.shoesError = ''; }
+    catch (e) { st.shoesError = e.message; }
+    render();
+  }
+  async function saveShoes(next) {
+    const prev = st.shoes;
+    st.shoes = next; render();
+    try {
+      st.shoes = await api('shoes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+      st.shoesError = '';
+      return true;
+    } catch (e) { st.shoes = prev; st.shoesError = `Couldn't save: ${e.message}`; render(); return false; }
+  }
+  const shoeList = () => (st.shoes && st.shoes.shoes) || [];
+  /* The pair a run was in: the one picked on its page, or else the newest pair started on or
+     before that day and not retired before it. null means no shoes. */
+  function autoShoe(date) {
+    return shoeList().filter(x => x.started <= date && (!x.retired || date <= x.retired))
+      .sort((a, b) => b.started.localeCompare(a.started))[0] || null;
+  }
+  function shoeFor(r) {
+    const pick = st.shoes && st.shoes.runs[String(r.id)];
+    if (pick === 'none') return null;
+    return (pick && shoeList().find(x => x.id === pick)) || autoShoe(r.date);
+  }
+  function shoeUse(shoe) {
+    const mine = runs().filter(r => { const x = shoeFor(r); return x && x.id === shoe.id; });
+    return { n: mine.length, m: shoe.start_m + mine.reduce((a, r) => a + r.distance_m, 0), last: mine.reduce((a, r) => (r.date > a ? r.date : a), '') };
+  }
+  const shoeLine = x => [x.size ? `size ${x.size}` : '', x.inserts].filter(Boolean).join(' · ');
+  function shoeCard(x, full) {
+    const u = shoeUse(x), lim = x.limit_m, r = lim ? Math.min(1, u.m / lim) : null;
+    const left = lim ? lim - u.m : null;
+    const status = x.retired ? `Retired ${esc(runDay(x.retired, null))}` : lim ? (left > 0 ? `${one(dist(left))} ${esc(st.unit)} to go` : 'Past its mileage') : '';
+    return `<div class="shoe${x.retired ? ' retired' : ''}${lim && left <= 0 && !x.retired ? ' worn' : ''}">
+      <h3>${esc(x.name)}</h3>${shoeLine(x) ? `<p class="small muted">${esc(shoeLine(x))}</p>` : ''}
+      <p><strong>${one(dist(u.m))}</strong> ${esc(st.unit)}${lim ? ` <span class="muted">of ${one(dist(lim))}</span>` : ''}</p>
+      ${r != null ? `<div class="track" role="img" aria-label="${Math.round(r * 100)}% of its mileage"><i style="width:${Math.round(r * 100)}%"></i></div>` : ''}
+      <span class="small muted">${plural(u.n, 'run')} · since ${esc(runDay(x.started, null))}${status ? ` · ${status}` : ''}</span>
+      ${full && x.notes ? `<p class="small">${esc(x.notes)}</p>` : ''}
+      ${full ? `<div class="actions"><button class="btn" type="button" data-shoe="edit" data-id="${esc(x.id)}">Edit</button>
+        ${x.retired ? `<button class="btn" type="button" data-shoe="unretire" data-id="${esc(x.id)}">Back in use</button>` : `<button class="btn" type="button" data-shoe="retire" data-id="${esc(x.id)}">Retire</button>`}</div>` : ''}</div>`;
+  }
+  function shoesSummary() {
+    if (!st.shoes) return st.shoesError ? `<section class="ach-summary"><h2>Shoes</h2><p class="muted small">${esc(st.shoesError)}</p></section>` : '';
+    const live = shoeList().filter(x => !x.retired).sort((a, b) => b.started.localeCompare(a.started));
+    return `<section class="ach-summary"><div class="runs-head"><h2>Shoes</h2><a class="go" href="#stats/shoes">${live.length ? 'All shoes →' : 'Add a pair →'}</a></div>
+      ${live.length ? `<div class="ach-grid">${live.map(x => shoeCard(x, false)).join('')}</div>` : '<p class="muted">Track how far each pair has gone.</p>'}</section>`;
+  }
+  function shoeForm(x) {
+    const v = x || { name: '', size: '', inserts: '', notes: '', started: today(), retired: null, limit_m: 400 * MILE, start_m: 0 };
+    const n = m => (m ? one(dist(m)) : '');
+    return `<form class="step shoe-form" data-shoe-form="${x ? esc(x.id) : 'new'}">
+      <h2>${x ? 'Edit shoes' : 'Add shoes'}</h2>
+      <div class="fields">
+        <label class="field"><span>Shoes</span><input type="text" name="name" required maxlength="80" value="${esc(v.name)}" placeholder="Brand and model"></label>
+        <label class="field"><span>Size</span><input type="text" name="size" maxlength="20" value="${esc(v.size)}"></label>
+        <label class="field"><span>Inserts</span><input type="text" name="inserts" maxlength="80" value="${esc(v.inserts)}"></label>
+      </div>
+      <div class="fields">
+        <label class="field"><span>First run</span><input type="date" name="started" required value="${esc(v.started)}"></label>
+        <label class="field"><span>Retire at (${esc(st.unit)})</span><input type="number" name="limit" min="0" step="any" value="${esc(n(v.limit_m))}"><span class="small muted">Often 300–500 mi. Leave empty for none.</span></label>
+        <label class="field"><span>Already run (${esc(st.unit)})</span><input type="number" name="start" min="0" step="any" value="${esc(n(v.start_m))}"><span class="small muted">Distance before tracking here.</span></label>
+      </div>
+      <label class="field"><span>Notes</span><textarea name="notes" rows="2" maxlength="300">${esc(v.notes)}</textarea></label>
+      ${st.shoeFormError ? `<p class="form-error" role="alert">${esc(st.shoeFormError)}</p>` : ''}
+      <div class="actions"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-shoe="cancel">Cancel</button>
+        ${x ? `<button class="btn danger" type="button" data-shoe="delete" data-id="${esc(x.id)}">Delete</button>` : ''}</div></form>`;
+  }
+  function renderShoes(root) {
+    const back = '<a class="back" href="#stats">← Stats</a>';
+    if (!st.shoes) { root.innerHTML = `${back}${st.shoesError ? `<p class="notice" role="alert">${esc(st.shoesError)}</p>` : '<p class="muted">Loading your shoes…</p>'}`; return; }
+    const all = [...shoeList()].sort((a, b) => b.started.localeCompare(a.started));
+    const live = all.filter(x => !x.retired), old = all.filter(x => x.retired);
+    const editing = st.shoeEdit === 'new' ? null : all.find(x => x.id === st.shoeEdit);
+    root.innerHTML = `${back}<div class="runstats-head"><h1>Shoes</h1></div>
+      ${st.shoesError ? `<p class="notice" role="alert">${esc(st.shoesError)}</p>` : ''}
+      <p class="muted">Each run counts toward the newest pair you'd started by that day. Pick a different pair on a run's page if you swapped.</p>
+      ${st.shoeEdit ? shoeForm(editing) : `<div class="actions"><button class="btn primary" type="button" data-shoe="add">Add shoes</button></div>`}
+      ${live.length ? `<section class="ach-block"><h2>In use</h2><div class="ach-grid">${live.map(x => shoeCard(x, true)).join('')}</div></section>` : ''}
+      ${old.length ? `<section class="ach-block"><h2>Retired</h2><div class="ach-grid">${old.map(x => shoeCard(x, true)).join('')}</div></section>` : ''}`;
+    const f = root.querySelector('.shoe-form input[name=name]');
+    if (f && document.activeElement === document.body) f.focus();
+  }
+  function runShoe(id, date) {
+    if (!st.shoes || !shoeList().length) return '';
+    const pick = st.shoes.runs[String(id)] || '', auto = autoShoe(date);
+    const opts = [['', `Automatic: ${auto ? auto.name : 'none'}`], ...shoeList().map(x => [x.id, `${x.name}${shoeLine(x) ? ` (${shoeLine(x)})` : ''}`]), ['none', 'No shoes recorded']];
+    return `<label class="field run-shoe"><span>Shoes</span><select data-shoe-run="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === pick ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  }
+  function shoeFromForm(form, old) {
+    const g = k => form.elements[k].value.trim();
+    const m = k => { const v = parseFloat(g(k)); return v > 0 ? Math.round(v * unitM()) : null; };
+    return { ...(old || { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), retired: null }),
+      name: g('name'), size: g('size'), inserts: g('inserts'), notes: g('notes'), started: g('started'), limit_m: m('limit'), start_m: m('start') || 0 };
   }
 
   /* ---------- One run: #stats/<id> ---------- */
@@ -805,6 +907,7 @@
         ${cadAvg ? `<div class="stat"><span class="label">Cadence</span><strong>${cadAvg}<small> spm</small></strong></div>` : ''}
       </section>
       ${weather || a.notes ? `<p class="muted">${esc(weather)}${filled ? ' <span class="small">(weather from Open-Meteo)</span>' : ''}${a.notes ? `${weather ? '<br>' : ''}${esc(a.notes)}` : ''}</p>` : ''}
+      ${runShoe(id, date)}
       ${runAchievements(id)}
       ${s ? `<div class="run-grid">
         <section class="chart-card"><h2>Route</h2><div class="chart route" id="run-route"></div>
@@ -835,6 +938,8 @@
   document.addEventListener('click', e => {
     const root = el();
     if (!root || !root.contains(e.target)) return;
+    const sb = e.target.closest('[data-shoe]');
+    if (sb) { shoeAction(sb.dataset.shoe, sb.dataset.id); return; }
     const b = e.target.closest('[data-stats], [data-sort]');
     if (!b) return;
     if (b.dataset.stats === 'sync') syncNow();
@@ -844,7 +949,43 @@
       render();
     }
   });
+  function shoeAction(what, id) {
+    const list = shoeList(), x = list.find(s => s.id === id);
+    const put = shoes => saveShoes({ ...st.shoes, shoes });
+    st.shoeFormError = '';
+    if (what === 'add') { st.shoeEdit = 'new'; render(); }
+    if (what === 'edit') { st.shoeEdit = id; render(); }
+    if (what === 'cancel') { st.shoeEdit = null; render(); }
+    if (what === 'retire' && x) {
+      const last = shoeUse(x).last;
+      put(list.map(s => (s.id === id ? { ...s, retired: last && last > today() ? last : today() } : s)));
+    }
+    if (what === 'unretire' && x) put(list.map(s => (s.id === id ? { ...s, retired: null } : s)));
+    if (what === 'delete' && x && confirm(`Delete ${x.name}? Runs picked for it go back to automatic.`)) {
+      const runsMap = Object.fromEntries(Object.entries(st.shoes.runs).filter(([, v]) => v !== id));
+      st.shoeEdit = null;
+      saveShoes({ shoes: list.filter(s => s.id !== id), runs: runsMap });
+    }
+  }
+  document.addEventListener('submit', async e => {
+    const form = e.target.closest && e.target.closest('[data-shoe-form]');
+    if (!form) return;
+    e.preventDefault();
+    const key = form.dataset.shoeForm, list = shoeList(), old = list.find(s => s.id === key);
+    const shoe = shoeFromForm(form, old);
+    if (!shoe.name || !/^\d{4}-\d{2}-\d{2}$/.test(shoe.started)) { st.shoeFormError = 'Give the shoes a name and the date of their first run.'; render(); return; }
+    if (shoe.retired && shoe.retired < shoe.started) shoe.retired = shoe.started;
+    st.shoeEdit = null;
+    if (!(await saveShoes({ ...st.shoes, shoes: old ? list.map(s => (s.id === key ? shoe : s)) : [...list, shoe] }))) st.shoeEdit = key;
+    render();
+  });
   document.addEventListener('change', e => {
+    if (e.target.dataset && e.target.dataset.shoeRun) {
+      const runsMap = { ...st.shoes.runs };
+      if (e.target.value) runsMap[e.target.dataset.shoeRun] = e.target.value; else delete runsMap[e.target.dataset.shoeRun];
+      saveShoes({ ...st.shoes, runs: runsMap });
+      return;
+    }
     if (e.target.name === 'ach-filter') { st.achFilter = e.target.value; render(); return; }
     if (e.target.dataset && e.target.dataset.stats === 'range') { st.range = e.target.value; saveRange(st.range); render(); return; }
     if (e.target.name !== 'stats-unit') return;
@@ -858,7 +999,10 @@
   window.MileStats = {
     /* sub is the part after #stats/, a run's ID for its own page. */
     show(sub) {
-      st.page = sub === 'achievements' ? 'achievements' : null;
+      st.page = sub === 'achievements' || sub === 'shoes' ? sub : null;
+      if (st.page !== 'shoes') st.shoeEdit = null;
+      if (!st.shoes) loadShoes();
+      if (st.page === 'shoes' && !st.index && !st.loading) load();
       st.runId = /^\d{1,12}$/.test(sub || '') ? Number(sub) : null;
       if (!st.ach) loadAch();
       render();
@@ -868,6 +1012,8 @@
       if (!st.sync) checkSync();
     },
     /* Settings changed: fetch achievements again next time they're shown. */
-    refreshAchievements() { st.ach = null; details.clear(); }
+    refreshAchievements() { st.ach = null; details.clear(); },
+    /* Another device changed something: pick up shoe changes. */
+    refreshShoes() { if (st.shoes && !st.shoeEdit) loadShoes(); }
   };
 })();

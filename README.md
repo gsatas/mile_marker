@@ -115,6 +115,11 @@ route drawn from its GPS track, and pace, elevation and cadence along the run. *
 Achievements lists every achievement with what you've earned and how close you are to the rest. It's separate
 from your plan and never changes it.
 
+**Shoes** (on Stats, and **All shoes** for the list) tracks how far each pair has gone. Each run
+counts toward the newest pair started by that day and not retired; pick another pair on a run's page
+if you swapped. Shoes are saved by Mile Marker in `data/shoes.json` (`GET`/`PUT /api/shoes`), not in
+the backup download, so keep the `data` folder backed up.
+
 Tap **Sync now** to copy new runs. Syncing only reads from Smashrun. It copies runs since
 `SYNC_SINCE` in run_smooth's `docker-compose.yml`. The mi/km switch is remembered on each device.
 Mile Marker forwards `/api/runs`, `/api/runs/<id>`, `/api/runs/sync`, `/api/achievements` and `/api/streets/<box>` (the faint street map behind a run's route) to run_smooth; see "Run
