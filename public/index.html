@@ -429,7 +429,6 @@ details.token-box[open] > summary { margin-bottom: 4px; }
     </form>
     <div id="smooth-out" class="smooth-out" aria-live="polite"></div>
     <div id="smooth-token"></div>
-    <div id="smooth-strava"></div>
   </div>
   <div id="v-settings" class="import" hidden>
     <h1>Settings</h1>
@@ -458,6 +457,8 @@ details.token-box[open] > summary { margin-bottom: 4px; }
       <p>Bring in a new plan from a CSV. An LLM can convert one for you.</p>
       <div class="actions"><a class="btn" href="#import">Import a plan</a></div>
     </section>
+
+    <div id="settings-strava"></div>
 
     <div id="settings-data"></div>
   </div>
@@ -1859,6 +1860,7 @@ async function smoothHealth() {
   try { smooth.health = await smoothFetch('healthz'); }
   catch (e) { smooth.health = { down: e.message }; }
   renderSmooth();
+  renderStravaSettings();
 }
 async function startSmooth(latest) {
   const link = $('smooth-link').value.trim();
@@ -2097,7 +2099,7 @@ function pollStravaPost() {
 }
 /* The Strava part of a preview: posted already, posting, or a button. */
 function stravaSection(r, show, needPass) {
-  if (!stravaReady()) return '';
+  if (!stravaReady()) return stravaState() && stravaState().configured ? '<p class="small muted">To post runs to Strava, connect it in <a href="#settings">Settings</a>.</p>' : '';
   const p = smooth.sPost, done = p && p.status === 'done' ? p.result : null;
   const posted = done ? { link: done.link, duplicate: done.duplicate } : r.strava;
   let body;
@@ -2113,25 +2115,31 @@ function stravaSection(r, show, needPass) {
   }
   return `<section class="write-box"><h2>Strava</h2>${body}</section>`;
 }
-/* Connecting: run_smooth hands back Strava's approval page; Strava returns the browser here
-   with ?strava=1&code=…&state=…, which stravaReturn() finishes. */
+/* Connecting, in Settings: run_smooth hands back Strava's approval page; Strava returns the
+   browser here with ?strava=1&code=…&state=…, which stravaReturn() finishes. */
 function stravaBox() {
   const s = stravaState();
-  if (!s) return '';
-  if (!s.configured) return `<details class="write-box token-box"><summary>Strava</summary><p class="small">To post runs to Strava, create an API app at strava.com/settings/api and save its client ID and secret on the server as <code>strava_client_id</code> and <code>strava_client_secret</code> next to the Smashrun token.</p></details>`;
+  if (!s) return smooth.health && smooth.health.down ? `<section class="step"><h2>Strava</h2><p class="muted">${esc(smooth.health.down)} Strava is set up through run_smooth.</p></section>` : '';
+  if (!s.configured) return `<section class="step"><h2>Strava</h2><p>To post runs to Strava, create an API app at strava.com/settings/api and save its client ID and secret on the server as <code>strava_client_id</code> and <code>strava_client_secret</code> next to the Smashrun token.</p></section>`;
   const err = smooth.sError ? `<p class="form-error">${esc(smooth.sError)}</p>` : '', note = smooth.sNote ? `<p class="write-done">${esc(smooth.sNote)}</p>` : '';
-  const pass = '<label class="field"><span>Passphrase</span><input id="strava-pass" type="password" autocomplete="current-password"></label>';
-  if (s.connected && s.scope_ok) return `<details class="write-box token-box" ${smooth.sError || smooth.sNote ? 'open' : ''}><summary>Strava: connected${s.athlete ? ` as ${esc(s.athlete)}` : ''}</summary>${note}${err}
-    <p class="small">Previews get a Post to Strava button, and replacing can post the smoothed run too.</p>${pass}
-    <div class="actions"><button class="btn" type="button" data-action="strava-disconnect">Disconnect</button></div></details>`;
-  return `<section class="write-box token-box"><h2>Connect Strava</h2>${note}${err}
-    <p class="small">${s.connected ? 'Strava needs connecting again, with permission to upload activities.' : 'Connect once to post runs to Strava from here. Strava asks you to approve; leave “Upload your activities” ticked.'}</p>${pass}
-    <div class="actions"><button class="btn primary" type="button" data-action="strava-connect" ${smooth.sBusy ? 'disabled' : ''}>${smooth.sBusy ? 'Opening Strava…' : 'Connect Strava'}</button></div></section>`;
+  const pass = '<label class="field" style="max-width:360px"><span>Passphrase</span><input id="strava-settings-pass" type="password" autocomplete="current-password"></label>';
+  if (s.connected && s.scope_ok) return `<section class="step"><h2>Strava</h2>${note}
+    <p>Connected${s.athlete ? ` as <strong>${esc(s.athlete)}</strong>` : ''}. In the Smooth tab, previews get a Post to Strava button, and replacing a run can post the smoothed version too.</p>${err}
+    ${pass}<div class="actions"><button class="btn" type="button" data-action="strava-disconnect">Disconnect</button></div></section>`;
+  return `<section class="step"><h2>Strava</h2>${note}
+    <p>${s.connected ? 'Strava needs connecting again, with permission to upload activities.' : 'Connect once to post runs to Strava from the Smooth tab. Strava asks you to approve; leave “Upload your activities” ticked.'}</p>${err}
+    ${pass}<div class="actions"><button class="btn primary" type="button" data-action="strava-connect" ${smooth.sBusy ? 'disabled' : ''}>${smooth.sBusy ? 'Opening Strava…' : 'Connect Strava'}</button></div></section>`;
+}
+function renderStravaSettings() {
+  const el = $('settings-strava');
+  if (!el) return;
+  el.innerHTML = stravaBox();
+  if ($('strava-settings-pass')) $('strava-settings-pass').value = smooth.pass;
 }
 async function stravaConnect() {
-  if (!smooth.pass) { smooth.sError = 'Enter the passphrase.'; return renderSmooth(); }
+  if (!smooth.pass) { smooth.sError = 'Enter the passphrase.'; return renderStravaSettings(); }
   smooth.sBusy = true; smooth.sError = ''; smooth.sNote = '';
-  renderSmooth();
+  renderStravaSettings();
   try {
     const r = await smoothFetch('strava/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ passphrase: smooth.pass, redirect_uri: `${location.origin}${location.pathname}?strava=1` }) });
@@ -2139,10 +2147,10 @@ async function stravaConnect() {
     return;
   } catch (e) { smooth.sError = e.message; }
   smooth.sBusy = false;
-  renderSmooth();
+  renderStravaSettings();
 }
 async function stravaDisconnect() {
-  if (!smooth.pass) { smooth.sError = 'Enter the passphrase.'; return renderSmooth(); }
+  if (!smooth.pass) { smooth.sError = 'Enter the passphrase.'; return renderStravaSettings(); }
   try { await smoothFetch('strava/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passphrase: smooth.pass }) }); smooth.sNote = 'Disconnected from Strava.'; smooth.sError = ''; }
   catch (e) { smooth.sError = e.message; }
   smoothHealth();
@@ -2150,7 +2158,7 @@ async function stravaDisconnect() {
 async function stravaReturn() {
   const q = new URLSearchParams(location.search);
   if (q.get('strava') !== '1') return;
-  history.replaceState(null, '', `${location.pathname}#smooth`);
+  history.replaceState(null, '', `${location.pathname}#settings`);
   if (q.get('error') || !q.get('code')) { smooth.sError = q.get('error') === 'access_denied' ? 'Strava wasn’t connected: the request was declined.' : 'Strava didn’t finish connecting. Try again.'; return; }
   try {
     const s = await smoothFetch('strava/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2165,7 +2173,6 @@ function renderSmooth() {
     : !h.token ? '<p class="notice">The smoother has no Smashrun token. Add the token file on the server and restart it.</p>'
     : !h.mapstore ? '<p class="notice">The local street map isn’t installed, so map matching uses the public Overpass servers. Previews may be slow or fail.</p>' : '';
   $('smooth-token').innerHTML = tokenBox();
-  $('smooth-strava').innerHTML = stravaBox();
   if ($('token-new')) $('token-new').value = smooth.tokenDraft;
   if ($('token-pass')) $('token-pass').value = smooth.pass;
   const j = smooth.job, busy = j && (j.status === 'queued' || j.status === 'running');
@@ -2244,7 +2251,7 @@ function route() {
   }
   if (v === 'progress') renderProgress();
   if (v === 'settings') { renderSettingsData(); loadAbout(); }
-  if (v === 'smooth') smoothHealth();
+  if (v === 'smooth' || v === 'settings') smoothHealth();
   if (v === 'stats' && window.MileStats) window.MileStats.show(sub);
 }
 function closeMenu() { $('menu').hidden = true; $('menu-btn').setAttribute('aria-expanded', 'false'); }
@@ -2359,7 +2366,7 @@ document.addEventListener('click', async e => {
 $('sheet-form').addEventListener('submit', e => { e.preventDefault(); submitSheet(); });
 $('tool-form').addEventListener('submit', e => { e.preventDefault(); submitTool(); });
 document.addEventListener('input', e => {
-  if (e.target.id === 'smooth-pass' || e.target.id === 'token-pass' || e.target.id === 'strava-pass') smooth.pass = e.target.value;
+  if (e.target.id === 'smooth-pass' || e.target.id === 'token-pass' || e.target.id === 'strava-pass' || e.target.id === 'strava-settings-pass') smooth.pass = e.target.value;
   if (e.target.id === 'token-new') smooth.tokenDraft = e.target.value;
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'token-details') smooth.tokenOpen = e.target.open; }, true);
