@@ -898,7 +898,7 @@
     root.innerHTML = `${back}
       <div class="runstats-head"><div><h1>${esc(fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric', ...(date.slice(0, 4) !== String(new Date().getFullYear()) ? { year: 'numeric' } : {}) }))}</h1>
         <p class="muted">${esc([timeOfDay, a.city].filter(Boolean).join(' · '))}${tags ? ` ${tags}` : ''}</p></div>
-        <div class="runstats-tools"><div class="seg unit-seg" role="radiogroup" aria-label="Units">${seg}</div>${user ? `<a class="btn" href="https://smashrun.com/${encodeURIComponent(user)}/run/${a.activityId}" target="_blank" rel="noopener">On Smashrun</a>` : ''}</div></div>
+        <div class="runstats-tools"><div class="seg unit-seg" role="radiogroup" aria-label="Units">${seg}</div>${user ? `<a class="btn" href="https://smashrun.com/${encodeURIComponent(user)}/run/${a.activityId}" target="_blank" rel="noopener">On Smashrun</a>` : ''}${sum && sum.strava_id ? `<a class="btn" href="https://www.strava.com/activities/${encodeURIComponent(sum.strava_id)}" target="_blank" rel="noopener">On Strava</a>` : ''}</div></div>
       <section class="stats run-facts">
         <div class="stat"><span class="label">Distance</span><strong>${two(dist(distM))}<small> ${esc(st.unit)}</small></strong></div>
         <div class="stat"><span class="label">Moving time</span><strong>${clock(dur)}</strong></div>

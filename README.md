@@ -93,6 +93,11 @@ The Smooth tab previews a Smashrun run with its GPS track corrected by
 you can replace the run on Smashrun with the smoothed version, and restore the original later.
 Both need the passphrase set on the run_smooth side.
 
+**Strava (optional):** connect once at the bottom of the Smooth tab (it needs the passphrase and
+your own Strava API app; see run_smooth's README). A preview then has **Post to Strava**, and
+**Replace on Smashrun** can post the smoothed run too. Each run is posted once, and its Stats page
+links to it.
+
 **Log in Mile Marker** then records the run as it is on Smashrun at that moment, with its
 distance, time and link. If you replaced it, that's the smoothed run; if not, the original. It
 offers the workout scheduled on the run's date, a workout already linked to that run (to update

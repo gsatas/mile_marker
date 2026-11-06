@@ -429,6 +429,7 @@ details.token-box[open] > summary { margin-bottom: 4px; }
     </form>
     <div id="smooth-out" class="smooth-out" aria-live="polite"></div>
     <div id="smooth-token"></div>
+    <div id="smooth-strava"></div>
   </div>
   <div id="v-settings" class="import" hidden>
     <h1>Settings</h1>
@@ -1839,7 +1840,10 @@ function toast(msg, actionLabel, action) {
 /* ---------- Smooth: previews from the run_smooth service, separate from the plan ---------- */
 const MILE_M = 1609.344;
 const smooth = { job: null, error: '', health: null, unit: null, timer: null, write: null, writeError: '', pass: '', force: false, wtimer: null, target: null, addType: 'easy', logged: null,
-  tokenExpired: false, tokenDraft: '', tokenBusy: false, tokenError: '', tokenSaved: '', tokenOpen: false };
+  tokenExpired: false, tokenDraft: '', tokenBusy: false, tokenError: '', tokenSaved: '', tokenOpen: false,
+  /* Strava: the post job for the previewed run, whether to post after a replace, and the
+     connect box's state. */
+  sPost: null, sPostError: '', sTimer: null, alsoStrava: true, sBusy: false, sError: '', sNote: '' };
 const fmtPace = s => { if (s == null) return '–'; const r = Math.round(s); return `${Math.floor(r / 60)}:${pad(r % 60)}`; };
 const fmtClock = s => { const r = Math.round(s), h = Math.floor(r / 3600), m = Math.floor(r / 60) % 60; return h ? `${h}:${pad(m)}:${pad(r % 60)}` : `${m}:${pad(r % 60)}`; };
 const capital = s => String(s || '').replace(/^./, c => c.toUpperCase());
@@ -1860,7 +1864,7 @@ async function startSmooth(latest) {
   const link = $('smooth-link').value.trim();
   if (!latest && !link) { smooth.error = 'Paste a Smashrun link or activity ID, or choose Latest run.'; return renderSmooth(); }
   clearTimeout(smooth.timer); clearTimeout(smooth.wtimer);
-  smooth.error = ''; smooth.job = { status: 'queued' }; smooth.write = null; smooth.writeError = ''; smooth.local = null; smooth.localError = ''; smooth.force = false; smooth.target = null; smooth.logged = null;
+  smooth.error = ''; smooth.job = { status: 'queued' }; smooth.write = null; smooth.writeError = ''; smooth.local = null; smooth.localError = ''; smooth.force = false; smooth.target = null; smooth.logged = null; clearTimeout(smooth.sTimer); smooth.sPost = null; smooth.sPostError = '';
   renderSmooth();
   const body = latest ? { latest: true } : { link };
   try { smooth.job = await smoothFetch('preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); pollSmooth(); }
@@ -1899,6 +1903,9 @@ function pollWrite() {
     try {
       smooth.write = await smoothFetch(`jobs/${encodeURIComponent(w.id)}`);
       if (smooth.write.token_expired) { smooth.tokenExpired = true; smooth.tokenSaved = ''; }
+      const x = smooth.write.result, r = smooth.job && smooth.job.result;
+      if (smooth.write.status === 'done' && x && x.action === 'replace' && stravaReady() && smooth.alsoStrava && r && !r.strava && !smooth.sPost)
+        startStravaPost(x.new_id || x.old_id, r.is_race);
     }
     catch (e) { smooth.write = { kind: w.kind, status: 'error', error: `${e.message} The change may still have gone through, so check the run on Smashrun.` }; }
     renderSmooth();
@@ -1940,6 +1947,7 @@ function writeBox(r, show) {
     ${used ? '' : `<p class="small">Replace deletes run ${esc(r.activity_id)} on Smashrun and uploads the smoothed version, ${show(r.distance.new_m)}. Your notes stay. The original is saved on the server, and you can restore it from here afterwards.${r.is_race ? ' Smashrun clears the race flag on upload, so you’ll need to flag it as a race again.' : ''}</p>`}
     ${r.restorable ? `<p class="small">This run was written by the smoother. Restore puts the original recording back.</p>` : ''}
     ${!used && r.warnings.length ? `<label class="check"><input type="checkbox" id="smooth-force" ${smooth.force ? 'checked' : ''}><span>Replace anyway. It looks already processed (see above).</span></label>` : ''}
+    ${!used && stravaReady() && !r.strava && !smooth.sPost ? `<label class="check"><input type="checkbox" id="smooth-also-strava" ${smooth.alsoStrava ? 'checked' : ''}><span>Also post the smoothed run to Strava</span></label>` : ''}
     ${failed}${err}${pass}
     <div class="actions">
       ${used ? '' : `<button class="btn primary" type="button" data-action="smooth-replace">Replace on Smashrun</button>`}
@@ -2060,12 +2068,104 @@ function splitTable(rec, sm, unit) {
   return `<div class="scroll" tabindex="0" aria-label="Splits per ${unit}"><table><thead><tr><th>${unit === 'mi' ? 'Mile' : 'Km'}</th><th>Recorded</th><th>Smoothed</th><th>Change</th></tr></thead><tbody>${html}</tbody></table></div>
     <p class="small muted">Pace per ${unit === 'mi' ? 'mile' : 'kilometer'}. * A partial split, shown as pace per full ${unit === 'mi' ? 'mile' : 'kilometer'}.</p>`;
 }
+/* ---------- Strava (run_smooth posts; see its smoothrun/strava.py) ---------- */
+const stravaState = () => (smooth.health && smooth.health.strava) || null;
+const stravaReady = () => { const s = stravaState(); return !!(s && s.connected && s.scope_ok); };
+async function startStravaPost(id, isRace) {
+  clearTimeout(smooth.sTimer);
+  smooth.sPostError = '';
+  if (!smooth.pass) { smooth.sPostError = 'Enter the passphrase.'; return renderSmooth(); }
+  smooth.sPost = { status: 'queued' };
+  renderSmooth();
+  try {
+    smooth.sPost = await smoothFetch('strava/post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ activity_id: Number(id), is_race: !!isRace, passphrase: smooth.pass }) });
+    pollStravaPost();
+  } catch (e) { smooth.sPost = null; smooth.sPostError = e.message; }
+  renderSmooth();
+}
+function pollStravaPost() {
+  clearTimeout(smooth.sTimer);
+  const p = smooth.sPost;
+  if (!p || !p.id || p.status === 'done' || p.status === 'error') return;
+  smooth.sTimer = setTimeout(async () => {
+    try { smooth.sPost = await smoothFetch(`jobs/${encodeURIComponent(p.id)}`); }
+    catch (e) { smooth.sPost = { status: 'error', error: `${e.message} It may still have been posted, so check Strava.` }; }
+    if (smooth.sPost.strava_reconnect) smoothHealth();
+    renderSmooth();
+    pollStravaPost();
+  }, 1500);
+}
+/* The Strava part of a preview: posted already, posting, or a button. */
+function stravaSection(r, show, needPass) {
+  if (!stravaReady()) return '';
+  const p = smooth.sPost, done = p && p.status === 'done' ? p.result : null;
+  const posted = done ? { link: done.link, duplicate: done.duplicate } : r.strava;
+  let body;
+  if (posted) body = `<p class="write-done">On Strava${done && done.duplicate ? ' already (Strava had a run at this time)' : ''}. <a href="${esc(posted.link)}" target="_blank" rel="noopener">Open on Strava</a></p>`;
+  else if (p && (p.status === 'queued' || p.status === 'running')) body = `<p class="muted">${esc(p.step || 'Waiting to start')}…</p>`;
+  else {
+    const now = smashrunNow(r), w = smooth.write, replacing = w && w.kind === 'replace' && (w.status === 'queued' || w.status === 'running');
+    if (replacing) return '';
+    body = `<p class="small">Posts the run as it is on Smashrun now: ${now.smoothed ? 'the smoothed version' : 'the original recording'}, ${show(now.distance_m)}.${now.smoothed ? '' : ' To post the smoothed run, replace it on Smashrun first, with “Also post” ticked.'} Strava can’t change a track afterwards, so each run is posted once.</p>
+      ${p && p.status === 'error' ? `<p class="form-error">${esc(capital(p.error))}</p>` : ''}${smooth.sPostError ? `<p class="form-error">${esc(smooth.sPostError)}</p>` : ''}
+      ${needPass ? '<label class="field"><span>Passphrase</span><input id="strava-pass" type="password" autocomplete="current-password"></label>' : ''}
+      <div class="actions"><button class="btn" type="button" data-action="strava-post" data-id="${esc(now.id)}" data-race="${r.is_race ? '1' : ''}">Post to Strava</button></div>`;
+  }
+  return `<section class="write-box"><h2>Strava</h2>${body}</section>`;
+}
+/* Connecting: run_smooth hands back Strava's approval page; Strava returns the browser here
+   with ?strava=1&code=…&state=…, which stravaReturn() finishes. */
+function stravaBox() {
+  const s = stravaState();
+  if (!s) return '';
+  if (!s.configured) return `<details class="write-box token-box"><summary>Strava</summary><p class="small">To post runs to Strava, create an API app at strava.com/settings/api and save its client ID and secret on the server as <code>strava_client_id</code> and <code>strava_client_secret</code> next to the Smashrun token.</p></details>`;
+  const err = smooth.sError ? `<p class="form-error">${esc(smooth.sError)}</p>` : '', note = smooth.sNote ? `<p class="write-done">${esc(smooth.sNote)}</p>` : '';
+  const pass = '<label class="field"><span>Passphrase</span><input id="strava-pass" type="password" autocomplete="current-password"></label>';
+  if (s.connected && s.scope_ok) return `<details class="write-box token-box" ${smooth.sError || smooth.sNote ? 'open' : ''}><summary>Strava: connected${s.athlete ? ` as ${esc(s.athlete)}` : ''}</summary>${note}${err}
+    <p class="small">Previews get a Post to Strava button, and replacing can post the smoothed run too.</p>${pass}
+    <div class="actions"><button class="btn" type="button" data-action="strava-disconnect">Disconnect</button></div></details>`;
+  return `<section class="write-box token-box"><h2>Connect Strava</h2>${note}${err}
+    <p class="small">${s.connected ? 'Strava needs connecting again, with permission to upload activities.' : 'Connect once to post runs to Strava from here. Strava asks you to approve; leave “Upload your activities” ticked.'}</p>${pass}
+    <div class="actions"><button class="btn primary" type="button" data-action="strava-connect" ${smooth.sBusy ? 'disabled' : ''}>${smooth.sBusy ? 'Opening Strava…' : 'Connect Strava'}</button></div></section>`;
+}
+async function stravaConnect() {
+  if (!smooth.pass) { smooth.sError = 'Enter the passphrase.'; return renderSmooth(); }
+  smooth.sBusy = true; smooth.sError = ''; smooth.sNote = '';
+  renderSmooth();
+  try {
+    const r = await smoothFetch('strava/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passphrase: smooth.pass, redirect_uri: `${location.origin}${location.pathname}?strava=1` }) });
+    location.assign(r.url);
+    return;
+  } catch (e) { smooth.sError = e.message; }
+  smooth.sBusy = false;
+  renderSmooth();
+}
+async function stravaDisconnect() {
+  if (!smooth.pass) { smooth.sError = 'Enter the passphrase.'; return renderSmooth(); }
+  try { await smoothFetch('strava/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passphrase: smooth.pass }) }); smooth.sNote = 'Disconnected from Strava.'; smooth.sError = ''; }
+  catch (e) { smooth.sError = e.message; }
+  smoothHealth();
+}
+async function stravaReturn() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('strava') !== '1') return;
+  history.replaceState(null, '', `${location.pathname}#smooth`);
+  if (q.get('error') || !q.get('code')) { smooth.sError = q.get('error') === 'access_denied' ? 'Strava wasn’t connected: the request was declined.' : 'Strava didn’t finish connecting. Try again.'; return; }
+  try {
+    const s = await smoothFetch('strava/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: q.get('code'), state: q.get('state') || '', scope: q.get('scope') || '' }) });
+    smooth.sNote = `Strava connected${s.athlete ? ` as ${s.athlete}` : ''}.`;
+  } catch (e) { smooth.sError = e.message; }
+  smoothHealth();
+}
 function renderSmooth() {
   const h = smooth.health;
   $('smooth-health').innerHTML = !h ? '' : h.down ? `<p class="notice">${esc(h.down)} Previews won’t work until it’s running.</p>`
     : !h.token ? '<p class="notice">The smoother has no Smashrun token. Add the token file on the server and restart it.</p>'
     : !h.mapstore ? '<p class="notice">The local street map isn’t installed, so map matching uses the public Overpass servers. Previews may be slow or fail.</p>' : '';
   $('smooth-token').innerHTML = tokenBox();
+  $('smooth-strava').innerHTML = stravaBox();
   if ($('token-new')) $('token-new').value = smooth.tokenDraft;
   if ($('token-pass')) $('token-pass').value = smooth.pass;
   const j = smooth.job, busy = j && (j.status === 'queued' || j.status === 'running');
@@ -2089,7 +2189,7 @@ function renderSmooth() {
     r.cadence_pct != null ? `cadence used on ${Math.round(r.cadence_pct)}% of the run` : 'no cadence used',
     r.offmap_stretches ? `${r.offmap_stretches} off-map ${r.offmap_stretches === 1 ? 'stretch uses' : 'stretches use'} the GPS shape` : '',
     r.pauses.recorded ? `${r.pauses.kept} of ${plural(r.pauses.recorded, 'pause')} kept` : ''].filter(Boolean);
-  const sp = r.splits[unit];
+  const sp = r.splits[unit], wb = writeBox(r, m => `${conv(m).toFixed(2)} ${unit}`);
   out.innerHTML = `
     <div><h2>Run ${esc(r.activity_id)}</h2><p class="muted small">${esc(when)} · ${esc(fmtClock(r.elapsed_s))} elapsed, ${esc(fmtClock(r.moving_s))} moving</p></div>
     ${r.warnings.length ? `<ul class="issues warn">${r.warnings.map(w => `<li><span>${esc(capital(w))}</span></li>`).join('')}</ul>` : ''}
@@ -2100,7 +2200,8 @@ function renderSmooth() {
     </div>
     <p class="small muted">${esc(notes.join(' · '))}. Original saved as ${esc(r.backup)}.</p>
     <div class="actions"><button class="btn" type="button" data-action="smooth-copy" data-value="${conv(d.new_m).toFixed(2)}">Copy ${conv(d.new_m).toFixed(2)} ${unit}</button></div>
-    ${writeBox(r, m => `${conv(m).toFixed(2)} ${unit}`)}
+    ${wb}
+    ${stravaSection(r, m => `${conv(m).toFixed(2)} ${unit}`, !wb.includes('id="smooth-pass"'))}
     ${logBox(r, unit, conv)}
     <section style="display:grid;gap:10px"><div class="split-head"><h2>Splits</h2>
       <div class="seg" role="radiogroup" aria-label="Split unit">
@@ -2112,7 +2213,7 @@ function renderSmooth() {
       const src = `api/smooth/jobs/${encodeURIComponent(j.id)}/${p}.png`;
       return `<figure><a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${p === 'map' ? 'Matched route on the street map' : 'Pace and GPS diagnostics'}" loading="lazy"></a><figcaption class="small muted">${p === 'map' ? 'Matched route. Check this first if a number looks wrong.' : 'Pace, cadence and GPS trust over time.'}</figcaption></figure>`;
     }).join('')}</div>`;
-  if ($('smooth-pass')) $('smooth-pass').value = smooth.pass;
+  document.querySelectorAll('#smooth-pass, #strava-pass').forEach(i => { i.value = smooth.pass; });
 }
 function renderPlanViews() {
   if (state.view === 'smooth' && smooth.job && smooth.job.result) renderSmooth();
@@ -2197,6 +2298,9 @@ document.addEventListener('click', async e => {
   else if (a === 'smooth-latest') startSmooth(true);
   else if (a === 'smooth-log') logSmoothed();
   else if (a === 'token-save') saveToken();
+  else if (a === 'strava-connect') stravaConnect();
+  else if (a === 'strava-disconnect') stravaDisconnect();
+  else if (a === 'strava-post') startStravaPost(el.dataset.id, el.dataset.race === '1');
   else if (a === 'smooth-replace' || a === 'smooth-restore') {
     if (!smooth.pass) { smooth.writeError = 'Enter the passphrase.'; renderSmooth(); return; }
     const restoring = a === 'smooth-restore';
@@ -2255,7 +2359,7 @@ document.addEventListener('click', async e => {
 $('sheet-form').addEventListener('submit', e => { e.preventDefault(); submitSheet(); });
 $('tool-form').addEventListener('submit', e => { e.preventDefault(); submitTool(); });
 document.addEventListener('input', e => {
-  if (e.target.id === 'smooth-pass' || e.target.id === 'token-pass') smooth.pass = e.target.value;
+  if (e.target.id === 'smooth-pass' || e.target.id === 'token-pass' || e.target.id === 'strava-pass') smooth.pass = e.target.value;
   if (e.target.id === 'token-new') smooth.tokenDraft = e.target.value;
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'token-details') smooth.tokenOpen = e.target.open; }, true);
@@ -2275,6 +2379,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'progress-plan') { state.progressId = e.target.value; renderProgress(); }
   if (e.target.name === 'smooth-unit') { smooth.unit = e.target.value; renderSmooth(); }
   if (e.target.id === 'smooth-force') smooth.force = e.target.checked;
+  if (e.target.id === 'smooth-also-strava') smooth.alsoStrava = e.target.checked;
   if (e.target.id === 'smooth-target') { smooth.target = e.target.value; renderSmooth(); }
   if (e.target.id === 'smooth-add-type') smooth.addType = e.target.value;
   if (e.target.id === 'restore-file') {
@@ -2303,6 +2408,7 @@ window.addEventListener('hashchange', route);
 wide.addEventListener('change', () => { renderCalendar(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) renderPlanViews(); });
 
+stravaReturn();
 route();
 connect();
 </script>

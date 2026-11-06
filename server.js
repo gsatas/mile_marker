@@ -193,6 +193,7 @@ function readJson(req) {
 const SMOOTH_ROUTES = [
   ['GET', /^\/healthz$/],
   ['POST', /^\/(preview|replace|restore|token|keep-local|undo-local)$/],
+  ['POST', /^\/strava\/(connect|exchange|disconnect|post)$/],
   ['GET', /^\/jobs\/[A-Za-z0-9_-]{8,40}$/],
   ['GET', /^\/jobs\/[A-Za-z0-9_-]{8,40}\/(map|pace)\.png$/]
 ];
