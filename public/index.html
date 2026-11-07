@@ -458,6 +458,8 @@ details.token-box[open] > summary { margin-bottom: 4px; }
       <div class="actions"><a class="btn" href="#import">Import a plan</a></div>
     </section>
 
+    <div id="settings-smashrun"></div>
+
     <div id="settings-strava"></div>
 
     <div id="settings-data"></div>
@@ -1841,7 +1843,7 @@ function toast(msg, actionLabel, action) {
 /* ---------- Smooth: previews from the run_smooth service, separate from the plan ---------- */
 const MILE_M = 1609.344;
 const smooth = { job: null, error: '', health: null, unit: null, timer: null, write: null, writeError: '', pass: '', force: false, wtimer: null, target: null, addType: 'easy', logged: null,
-  tokenExpired: false, tokenDraft: '', tokenBusy: false, tokenError: '', tokenSaved: '', tokenOpen: false,
+  tokenExpired: false, tokenDraft: '', tokenBusy: false, tokenError: '', tokenSaved: '',
   /* Strava: the post job for the previewed run, whether to post after a replace, and the
      connect box's state. */
   sPost: null, sPostError: '', sTimer: null, alsoStrava: true, sBusy: false, sError: '', sNote: '' };
@@ -1860,6 +1862,7 @@ async function smoothHealth() {
   try { smooth.health = await smoothFetch('healthz'); }
   catch (e) { smooth.health = { down: e.message }; }
   renderSmooth();
+  renderTokenSettings();
   renderStravaSettings();
 }
 async function startSmooth(latest) {
@@ -2025,34 +2028,44 @@ function logSmoothed() {
 /* A new Smashrun token goes straight to the smoother, which checks it with Smashrun before
    saving. It is never stored in the page beyond the field itself. */
 const TOKEN_PAGE = 'https://api.smashrun.com/register';
+/* The Smashrun token lives in Settings. The Smooth tab only mentions it when Smashrun has
+   rejected it (personal tokens expire about every 60 days). */
 function tokenBox() {
-  const steps = `<ol>
+  const status = smooth.tokenSaved ? `<p class="write-done">${esc(smooth.tokenSaved)}</p>`
+    : smooth.tokenExpired ? '<p class="notice">Smashrun rejected the current token. Personal tokens expire about every 60 days.</p>' : '';
+  return `<section class="step"><h2>Smashrun token</h2>${status}
+    <p>The Smooth and Stats tabs read your runs with a personal Smashrun token. When it expires:</p>
+    <ol>
       <li>Open <a href="${TOKEN_PAGE}" target="_blank" rel="noopener">api.smashrun.com/register</a> and log in.</li>
       <li>Type <code>client</code> to get a token, then copy it.</li>
-      <li>Paste it here and save. The smoother checks it with Smashrun first, so a bad paste won’t replace a working token.</li>
+      <li>Paste it here and save. It’s checked with Smashrun first, so a bad paste won’t replace a working token.</li>
     </ol>
-    <label class="field"><span>New token</span><input id="token-new" type="password" autocomplete="off" spellcheck="false"></label>
-    <label class="field"><span>Passphrase</span><input id="token-pass" type="password" autocomplete="current-password"></label>
+    <label class="field" style="max-width:360px"><span>New token</span><input id="token-new" type="password" autocomplete="off" spellcheck="false"></label>
+    <label class="field" style="max-width:360px"><span>Passphrase</span><input id="token-pass" type="password" autocomplete="current-password"></label>
     ${smooth.tokenError ? `<p class="form-error">${esc(smooth.tokenError)}</p>` : ''}
-    <div class="actions"><button class="btn primary" type="button" data-action="token-save" ${smooth.tokenBusy ? 'disabled' : ''}>${smooth.tokenBusy ? 'Checking…' : 'Save token'}</button></div>`;
-  if (smooth.tokenSaved) return `<section class="write-box token-box"><h2>Smashrun token</h2><p class="write-done">${esc(smooth.tokenSaved)}</p></section>`;
-  if (smooth.tokenExpired) return `<section class="write-box token-box"><h2>Update Smashrun token</h2>${steps}</section>`;
-  return `<details class="write-box token-box" id="token-details" ${smooth.tokenOpen ? 'open' : ''}><summary>Update Smashrun token</summary>${steps}</details>`;
+    <div class="actions"><button class="btn primary" type="button" data-action="token-save" ${smooth.tokenBusy ? 'disabled' : ''}>${smooth.tokenBusy ? 'Checking…' : 'Save token'}</button></div></section>`;
+}
+function renderTokenSettings() {
+  const el = $('settings-smashrun');
+  if (!el) return;
+  el.innerHTML = tokenBox();
+  $('token-new').value = smooth.tokenDraft;
+  $('token-pass').value = smooth.pass;
 }
 async function saveToken() {
   const token = smooth.tokenDraft.trim();
-  if (!token) { smooth.tokenError = 'Paste the new token first.'; return renderSmooth(); }
-  if (!smooth.pass) { smooth.tokenError = 'Enter the passphrase.'; return renderSmooth(); }
+  if (!token) { smooth.tokenError = 'Paste the new token first.'; return renderTokenSettings(); }
+  if (!smooth.pass) { smooth.tokenError = 'Enter the passphrase.'; return renderTokenSettings(); }
   smooth.tokenBusy = true; smooth.tokenError = '';
-  renderSmooth();
+  renderTokenSettings();
   try {
     const r = await smoothFetch('token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, passphrase: smooth.pass }) });
-    smooth.tokenDraft = ''; smooth.tokenExpired = false; smooth.tokenOpen = false;
-    smooth.tokenSaved = `Saved. Smashrun accepted the token${r.user ? ` for ${r.user}` : ''}. Run the preview again.`;
+    smooth.tokenDraft = ''; smooth.tokenExpired = false;
+    smooth.tokenSaved = `Saved. Smashrun accepted the token${r.user ? ` for ${r.user}` : ''}.`;
     smoothHealth();
   } catch (e) { smooth.tokenError = e.message; }
   smooth.tokenBusy = false;
-  renderSmooth();
+  renderTokenSettings();
 }
 function splitTable(rec, sm, unit) {
   const rows = Math.max(rec.length, sm.length);
@@ -2172,9 +2185,7 @@ function renderSmooth() {
   $('smooth-health').innerHTML = !h ? '' : h.down ? `<p class="notice">${esc(h.down)} Previews won’t work until it’s running.</p>`
     : !h.token ? '<p class="notice">The smoother has no Smashrun token. Add the token file on the server and restart it.</p>'
     : !h.mapstore ? '<p class="notice">The local street map isn’t installed, so map matching uses the public Overpass servers. Previews may be slow or fail.</p>' : '';
-  $('smooth-token').innerHTML = tokenBox();
-  if ($('token-new')) $('token-new').value = smooth.tokenDraft;
-  if ($('token-pass')) $('token-pass').value = smooth.pass;
+  $('smooth-token').innerHTML = smooth.tokenExpired ? '<p class="notice">Smashrun rejected the token. Personal tokens expire about every 60 days. <a href="#settings">Update it in Settings</a>, then preview again.</p>' : '';
   const j = smooth.job, busy = j && (j.status === 'queued' || j.status === 'running');
   $('smooth-go').disabled = !!busy;
   $('smooth-latest').disabled = !!busy;
@@ -2369,7 +2380,6 @@ document.addEventListener('input', e => {
   if (e.target.id === 'smooth-pass' || e.target.id === 'token-pass' || e.target.id === 'strava-pass' || e.target.id === 'strava-settings-pass') smooth.pass = e.target.value;
   if (e.target.id === 'token-new') smooth.tokenDraft = e.target.value;
 });
-document.addEventListener('toggle', e => { if (e.target.id === 'token-details') smooth.tokenOpen = e.target.open; }, true);
 $('smooth-form').addEventListener('submit', e => { e.preventDefault(); startSmooth(false); });
 $('tool-form').addEventListener('input', updateToolPreview);
 $('tool-sheet').addEventListener('close', () => { tool = null; });

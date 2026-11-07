@@ -326,7 +326,7 @@
     const status = busy ? `${esc(st.sync.step || 'Starting the sync')}…` : esc(st.syncNote || when);
     let err = '';
     if (st.syncError) {
-      err = `<p class="notice" role="alert">${esc(st.syncError)}${st.tokenExpired ? ' <a href="#smooth">Update the token in the Smooth tab</a>' : ''}</p>`;
+      err = `<p class="notice" role="alert">${esc(st.syncError)}${st.tokenExpired ? ' <a href="#settings">Update the token in Settings</a>' : ''}</p>`;
     }
     return `<div class="sync-line"><span class="muted small" aria-live="polite">${status}</span>
       <button class="btn" type="button" data-stats="sync" ${busy ? 'disabled' : ''}>${busy ? 'Syncing…' : 'Sync now'}</button></div>${err}`;
