@@ -564,6 +564,31 @@
     }
     return `<section class="ach-block"><h2>The runs</h2><p class="muted">Built from ${plural(e.count, 'run')}, reached on <a href="#stats/${e.run}">${esc(runDay(e.date, null))}</a>.</p></section>`;
   }
+  /* Record achievements: the bests involved (distance, time, the best it beat, the run). */
+  function achDetail(a) {
+    const d = a.detail;
+    if (!d) return '';
+    const day = x => esc(fmtDate(x, { month: 'short', day: 'numeric', year: 'numeric' }));
+    const dist = k => PR_DIST.find(p => p[0] === k) || [k, k, 0];
+    const w = d.window;
+    let note = d.note ? esc(d.note) : '';
+    if (w) {
+      const left = w.need - w.have, what = w.what;
+      note = `${w.have} of ${w.need} ${esc(what)} within ${w.days} days, starting ${day(w.start)}.`
+        + (a.earned.length ? '' : w.open ? ` Get ${left} more by ${day(w.until)} to earn it with these.` : ` That stretch ended ${day(w.until)}.`)
+        + (what === 'distances' ? ' The distances are the mile, 5K, 10K, half marathon and marathon. Your first run at one sets its 2026 best; after that, any faster one counts.' : '');
+    }
+    const extra = d.rows.some(r => r.pct != null) ? ['Better by', r => `${one(r.pct)}%`]
+      : d.rows.some(r => r.stood != null) ? ['Stood', r => plural(r.stood, 'day')] : null;
+    const rows = d.rows.map(r => {
+      const [, label, m] = dist(r.key);
+      const pace = m && Math.abs(m - unitM()) > 1 ? `<br><span class="muted small">${fmtPace(paceOf(r.t, m))}/${esc(st.unit)}</span>` : '';
+      const prev = r.prev != null ? `${clock(r.prev)}<br><span class="muted small">${day(r.prev_date)}</span>` : '<span class="muted">–</span>';
+      return `<tr><th scope="row">${esc(label)}</th><td class="n"><strong>${clock(r.t)}</strong>${pace}</td><td class="n">${prev}</td>${extra ? `<td class="n">${esc(extra[1](r))}</td>` : ''}<td class="n"><a class="nw" href="#stats/${r.run}">${day(r.date)}</a></td></tr>`;
+    }).join('');
+    const table = rows ? `<div class="scroll records" tabindex="0" aria-label="${esc(d.title)}"><table><thead><tr><th></th><th class="n">Time</th><th class="n">Previous best</th>${extra ? `<th class="n">${extra[0]}</th>` : ''}<th class="n">Run</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
+    return `<section class="ach-block"><h2>${esc(d.title)}</h2>${note ? `<p class="muted">${note}</p>` : ''}${table}</section>`;
+  }
   function achLadder(a, list) {
     const when = e => `<a href="#stats/${e.run}">${esc(fmtDate(e.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>`;
     const target = (v, u) => (u && u !== 'records' && u !== 'runs' ? (u === 'time' ? `under ${clock(v)}` : amount(v, u)) : u === 'runs' ? amount(v, u) : '');
@@ -606,7 +631,8 @@
     if (!a) { root.innerHTML = `${back}<p class="muted">There's no achievement called “${esc(id)}”.</p>`; return; }
     root.innerHTML = `${back}
       <div class="ach-detail"><p class="muted small">${esc(a.group)}</p><h1>${esc(a.name)}</h1><p>${esc(a.description)}</p>
-        ${achCard(a).replace(/^<article class="ach( got)?">.*?<\/p>/s, '<div class="ach-status">').replace(/<\/article>$/, '</div>')}</div>
+        ${achCard(a).replace(/^<article class="ach[^"]*">.*?<\/p>/s, '<div class="ach-status">').replace(/<\/article>$/, '</div>')}</div>
+      ${achDetail(a)}
       ${st.index ? achBehind(a) : a.earned.length ? '<p class="muted">Loading the runs…</p>' : ''}
       ${achLadder(a, list)}`;
   }
