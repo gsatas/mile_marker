@@ -373,7 +373,7 @@
   function render() {
     const root = el();
     if (!root || root.hidden) return;
-    if (st.page === 'achievements') return renderAchievements(root);
+    if (st.page === 'achievements') return st.achId ? renderAch(root, st.achId) : renderAchievements(root);
     if (st.page === 'shoes') return renderShoes(root);
     if (st.runId) return renderRun(root, st.runId);
     if (!st.index) {
@@ -446,6 +446,10 @@
   }
   /* Series (one achievement implies the smaller ones): keep the highest earned and the next to go.
      Returns the achievements to show and, for each shown one in a series, its step. */
+  function seriesOrder(members) {
+    return members.sort((x, y) => (x.a.series_step != null && y.a.series_step != null ? x.a.series_step - y.a.series_step
+      : x.a.lower ? y.a.first - x.a.first : x.a.first - y.a.first) || x.i - y.i);
+  }
   function collapse(list) {
     const bySeries = new Map(), keep = new Set(), step = new Map();
     list.forEach((a, i) => {
@@ -454,8 +458,7 @@
       bySeries.get(a.series).push({ a, i });
     });
     bySeries.forEach(members => {
-      members.sort((x, y) => (x.a.series_step != null && y.a.series_step != null ? x.a.series_step - y.a.series_step
-        : x.a.lower ? y.a.first - x.a.first : x.a.first - y.a.first) || x.i - y.i);
+      seriesOrder(members);
       const done = m => m.a.earned.length && m.a.next == null;
       let last = -1;
       members.forEach((m, k) => { if (done(m)) last = k; });
@@ -479,7 +482,7 @@
     const bar = needs || (a.next != null && r != null && prog ? `<div class="track" role="img" aria-label="${esc(prog)}"><i style="width:${Math.round(r * 100)}%"></i></div><span class="muted small">${esc(prog)}</span>` : '');
     const st8 = steps && steps.get(a);
     const where = st8 && st8.n > 1 ? `<span class="muted small ach-step">Step ${st8.k} of ${st8.n}</span>` : '';
-    return `<article class="ach ${got ? 'got' : ''}"><h3>${esc(a.name)}</h3><p class="small">${esc(a.description)}</p>${status}${bar}${where}</article>`;
+    return `<article class="ach ${got ? 'got' : ''}"><h3><a class="ach-open" href="#stats/achievements/${esc(a.id)}">${esc(a.name)}</a></h3><p class="small">${esc(a.description)}</p>${status}${bar}${where}</article>`;
   }
   function achSummary() {
     if (st.achError) return `<section class="ach-summary"><h2>Achievements</h2><p class="muted small">${esc(st.achError)}</p></section>`;
@@ -534,11 +537,84 @@
       ${later.length ? `<details class="numbers"><summary>${plural(later.length, 'more achievement')} coming later</summary>
         <ul class="later-list">${later.map(a => `<li><strong>${esc(a.name)}</strong> · ${esc(a.description)} <span class="muted small">(needs ${esc(a.needs)})</span></li>`).join('')}</ul></details>` : ''}`;
   }
+  /* One achievement's page: every level or series step (upcoming ones included), and the runs
+     behind what's been earned. */
+  function achRunRows(ids, marks) {
+    const byId = new Map(runs().map(r => [r.id, r]));
+    return `<ul class="ach-runs">${ids.map(id => {
+      const r = byId.get(id), mark = marks && marks.get(id);
+      const what = r ? `<span class="muted small">${two(dist(r.distance_m))} ${esc(st.unit)} · ${fmtPace(paceOf(r.duration_s, r.distance_m))}/${esc(st.unit)}</span>` : '';
+      return `<li><a href="#stats/${id}">${r ? esc(runDay(r.date, null)) : `Run ${id}`}</a>${what}${mark ? `<span class="tag">${esc(mark)}</span>` : ''}</li>`;
+    }).join('')}</ul>`;
+  }
+  function achBehind(a) {
+    if (!a.earned.length) return '';
+    if (a.hits) {
+      const marks = new Map();
+      a.earned.forEach((e, i) => marks.set(e.run, a.levels.length ? `Level ${i + 1}` : 'Earned'));
+      const ids = a.hits.map(h => h.run).reverse();
+      const more = a.hits_total > a.hits.length ? `<p class="muted small">Showing the latest ${a.hits.length} of ${a.hits_total}.</p>` : '';
+      return `<section class="ach-block"><h2>${a.hits_total === 1 ? 'The run' : `${a.hits_total} runs`}</h2>${achRunRows(ids, marks)}${more}</section>`;
+    }
+    const e = lastEarned(a);
+    if (e.runs) {
+      const ids = [...e.runs].reverse(), marks = new Map([[e.run, a.levels.length ? `Level ${a.earned.length}` : 'Earned']]);
+      return `<section class="ach-block"><h2>${e.runs.length === 1 ? 'The run' : `The ${e.runs.length} runs`}</h2>
+        ${e.runs.length > 1 ? `<p class="muted small">The runs it took${a.levels.length ? ` to reach level ${a.earned.length}` : ''}, newest first.</p>` : ''}${achRunRows(ids, marks)}</section>`;
+    }
+    return `<section class="ach-block"><h2>The runs</h2><p class="muted">Built from ${plural(e.count, 'run')}, reached on <a href="#stats/${e.run}">${esc(runDay(e.date, null))}</a>.</p></section>`;
+  }
+  function achLadder(a, list) {
+    const when = e => `<a href="#stats/${e.run}">${esc(fmtDate(e.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>`;
+    const target = (v, u) => (u && u !== 'records' && u !== 'runs' ? (u === 'time' ? `under ${clock(v)}` : amount(v, u)) : u === 'runs' ? amount(v, u) : '');
+    let rows = [];
+    if (a.series) {
+      const members = seriesOrder(list.map((x, i) => ({ a: x, i })).filter(m => m.a.series === a.series)).map(m => m.a);
+      if (members.length > 1) {
+        let nextShown = false, nextAt = -1, lastGot = -1;
+        rows = members.map((m, k) => {
+          const got = m.earned.length && m.next == null, isNext = !got && !nextShown;
+          if (isNext) { nextShown = true; nextAt = k; }
+          if (got) lastGot = k;
+          const status = got ? `Earned ${when(lastEarned(m))}` : isNext && progressText(m) ? esc(progressText(m)) : 'To go';
+          return { name: m.id === a.id ? esc(m.name) : `<a href="#stats/achievements/${esc(m.id)}">${esc(m.name)}</a>`,
+                   desc: esc(m.description), status, got, here: m.id === a.id, next: isNext };
+        });
+        /* Long series: the last few earned and the next few to go, the rest behind "Show all". */
+        const here = members.findIndex(m => m.id === a.id);
+        const lo = Math.max(0, Math.min(lastGot, here) - 2), hi = Math.max(nextAt + 4, here + 1, lastGot + 1, 5);
+        const far = k => members.length > 10 && (k < lo || k > hi);
+        const hidden = rows.filter((_, k) => far(k)).length;
+        return `<section class="ach-block"><div class="runs-head"><h2>The series</h2><span class="muted small">Step ${here + 1} of ${members.length}</span></div><ol class="ach-ladder${hidden ? ' trimmed' : ''}">${rows.map((r, k) => `<li class="${r.got ? 'got' : ''}${r.here ? ' here' : ''}${r.next ? ' next' : ''}${far(k) ? ' far' : ''}"><div><strong>${r.name}</strong><span class="muted small">${r.desc}</span></div><span class="small">${r.status}</span></li>`).join('')}</ol>${hidden ? `<button class="btn" type="button" data-ach-all>Show all ${members.length} steps</button>` : ''}</section>`;
+      }
+    }
+    if (a.levels.length) {
+      rows = a.levels.map((lv, i) => {
+        const e = a.earned.find(x => x.at === lv), isNext = !e && lv === a.next;
+        const status = e ? `Earned ${when(e)}` : isNext && progressText(a) ? esc(progressText(a)) : 'To go';
+        const t = target(lv, a.unit);
+        return `<li class="${e ? 'got' : ''}${isNext ? ' next' : ''}"><div><strong>Level ${i + 1}</strong>${t ? `<span class="muted small">${esc(t)}</span>` : ''}</div><span class="small">${status}</span></li>`;
+      });
+      return `<section class="ach-block"><h2>Levels</h2><ol class="ach-ladder">${rows.join('')}</ol></section>`;
+    }
+    return '';
+  }
+  function renderAch(root, id) {
+    const back = '<a class="back" href="#stats/achievements">← Achievements</a>';
+    if (!st.ach) { root.innerHTML = `${back}${st.achError ? `<p class="notice" role="alert">${esc(st.achError)}</p>` : '<p class="muted">Loading…</p>'}`; return; }
+    const list = achList(), a = list.find(x => x.id === id);
+    if (!a) { root.innerHTML = `${back}<p class="muted">There's no achievement called “${esc(id)}”.</p>`; return; }
+    root.innerHTML = `${back}
+      <div class="ach-detail"><p class="muted small">${esc(a.group)}</p><h1>${esc(a.name)}</h1><p>${esc(a.description)}</p>
+        ${achCard(a).replace(/^<article class="ach( got)?">.*?<\/p>/s, '<div class="ach-status">').replace(/<\/article>$/, '</div>')}</div>
+      ${st.index ? achBehind(a) : a.earned.length ? '<p class="muted">Loading the runs…</p>' : ''}
+      ${achLadder(a, list)}`;
+  }
   function runAchievements(id) {
     const hits = [];
     achList().forEach(a => a.earned.forEach((e, i) => { if (e.run === id) hits.push({ a, level: a.levels.length ? i + 1 : null }); }));
     if (!hits.length) return '';
-    return `<section class="ach-block"><h2>Earned on this run</h2><div class="ach-chips">${hits.map(h => `<a class="ach-chip" href="#stats/achievements" title="${esc(h.a.description)}">${esc(h.a.name)}${h.level ? ` <span class="muted">· level ${h.level}</span>` : ''}</a>`).join('')}</div></section>`;
+    return `<section class="ach-block"><h2>Earned on this run</h2><div class="ach-chips">${hits.map(h => `<a class="ach-chip" href="#stats/achievements/${esc(h.a.id)}" title="${esc(h.a.description)}">${esc(h.a.name)}${h.level ? ` <span class="muted">· level ${h.level}</span>` : ''}</a>`).join('')}</div></section>`;
   }
 
   /* ---------- Shoes: stored by Mile Marker (/api/shoes), distances from the run copy ---------- */
@@ -936,6 +1012,8 @@
 
   /* ---------- Events ---------- */
   document.addEventListener('click', e => {
+    const all = e.target.closest && e.target.closest('[data-ach-all]');
+    if (all) { const ol = all.previousElementSibling; ol.classList.remove('trimmed'); all.remove(); return; }
     const root = el();
     if (!root || !root.contains(e.target)) return;
     const sb = e.target.closest('[data-shoe]');
@@ -999,7 +1077,10 @@
   window.MileStats = {
     /* sub is the part after #stats/, a run's ID for its own page. */
     show(sub) {
-      st.page = sub === 'achievements' || sub === 'shoes' ? sub : null;
+      const achM = /^achievements\/([\w-]{1,64})$/.exec(sub || '');
+      st.achId = achM ? achM[1] : null;
+      st.page = sub === 'achievements' || sub === 'shoes' || achM ? (achM ? 'achievements' : sub) : null;
+      if (st.achId && !st.index && !st.loading) load();
       if (st.page !== 'shoes') st.shoeEdit = null;
       if (!st.shoes) loadShoes();
       if (st.page === 'shoes' && !st.index && !st.loading) load();

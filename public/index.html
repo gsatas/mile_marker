@@ -332,6 +332,30 @@ details.numbers .scroll { margin-top: 10px; }
 .pips i { flex: 1; max-width: 26px; height: 6px; border-radius: 3px; background: var(--sunk); }
 .pips i.on { background: var(--accent); }
 .ach-seg { width: 240px; }
+.ach { position: relative; }
+.ach h3 a.ach-open { color: inherit; text-decoration: none; }
+.ach h3 a.ach-open::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
+.ach a:not(.ach-open) { position: relative; z-index: 1; }
+.ach:has(a.ach-open:hover) { border-color: var(--accent); }
+.ach h3 a.ach-open:focus-visible { outline: none; } .ach:has(a.ach-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* One achievement's page (#stats/achievements/<id>) */
+.ach-detail { display: grid; gap: 8px; max-width: 640px; }
+.ach-detail h1 { font: 800 34px/1.05 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+.ach-status { display: grid; gap: 6px; max-width: 360px; }
+.ach-status .track { height: 6px; }
+.ach-ladder { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 640px; }
+.ach-ladder li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+.ach-ladder li > div { display: grid; gap: 2px; min-width: 0; }
+.ach-ladder li > span { text-align: right; flex-shrink: 0; max-width: 45%; }
+.ach-ladder li.got { background: var(--surface); color: var(--fg); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.ach-ladder li.got strong { color: var(--accent); }
+.ach-ladder li.next { color: var(--fg); border-style: dashed; border-color: var(--accent); }
+.ach-ladder.trimmed li.far { display: none; }
+.ach-block > [data-ach-all] { justify-self: start; }
+.ach-ladder li.here { box-shadow: inset 4px 0 0 var(--accent); }
+.ach-runs { list-style: none; margin: 0; padding: 0; display: grid; max-width: 640px; }
+.ach-runs li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ach-runs li .tag { margin-left: auto; }
 .ach-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .ach-chip { padding: 6px 12px; border-radius: 999px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--fg); text-decoration: none; font-weight: 600; font-size: 14px; }
 /* Shoes (#stats/shoes, a summary on Stats and a picker on each run) */
@@ -2243,7 +2267,8 @@ function renderPlanViews() {
 }
 const VIEWS = ['training', 'progress', 'stats', 'smooth', 'settings', 'import'];
 function route() {
-  let [v, sub] = (location.hash || '').replace('#', '').split('/');
+  let [v, ...rest] = (location.hash || '').replace('#', '').split('/');
+  const sub = rest.join('/');
   /* Old links: Today and Calendar are now one Training page. */
   const toCalendar = v === 'calendar';
   if (v === 'today' || v === 'calendar') { v = 'training'; history.replaceState(null, '', '#training'); }
