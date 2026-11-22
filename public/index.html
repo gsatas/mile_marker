@@ -98,6 +98,7 @@ main { padding-block: 24px 48px; }
 .numeral small { font-size: .3em; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
 .numeral.word { font-size: clamp(52px, 13vw, 76px); line-height: 1; padding-block: 8px; text-transform: uppercase; }
 .target { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.target::first-letter { text-transform: uppercase; }
 .bib .notes { color: var(--muted); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
 .stamp { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 10px 12px; border-radius: 5px; background: var(--sunk); font-weight: 600; }
@@ -209,6 +210,8 @@ dialog::backdrop { background: rgba(10, 14, 20, .55); }
 .sheet { display: grid; gap: 16px; padding: 18px max(18px, env(safe-area-inset-left, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)); }
 .sheet h2 { font: 800 28px/1.05 var(--display); text-transform: uppercase; }
 .sheet-sub { color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+.sheet-work { font-size: 17px; font-weight: 600; margin-top: 8px; overflow-wrap: anywhere; }
+.sheet-note { color: var(--muted); font-size: 15px; margin-top: 4px; overflow-wrap: anywhere; }
 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg label { position: relative; text-align: center; cursor: pointer; }
@@ -554,6 +557,8 @@ Plan:</pre>
     <div>
       <h2 id="sheet-title"></h2>
       <p class="sheet-sub" id="sheet-sub"></p>
+      <p class="sheet-work" id="sheet-work" hidden></p>
+      <p class="sheet-note" id="sheet-note" hidden></p>
     </div>
 
     <div class="two" id="add-fields" hidden>
@@ -1044,7 +1049,7 @@ function renderToday() {
           <div class="miles">${num(wk.actual)} <small>of ${num(wk.planned)} ${esc(plan.unit)} run</small></div>
           <div class="track" role="img" aria-label="${Math.round(pct)}% of this week's planned distance"><i style="width:${pct}%"></i></div></section>
         ${missed.length ? `<section><span class="label">Not logged yet</span><div>${missed.map(w => `<button class="row-btn" data-action="open-log" data-id="${w.id}"><span><strong>${esc(TYPE_LABEL[w.type])}</strong>${sizeText(w, plan.unit) ? `, ${esc(sizeText(w, plan.unit))}` : ''}<br><span class="muted small">${esc(fmtDay(w.scheduled_date))}</span></span><span class="go">Log</span></button>`).join('')}</div></section>` : ''}
-        ${nextShown ? `<section><span class="label">Next up</span><div><button class="row-btn" data-action="open-log" data-id="${nextShown.id}"><span><strong>${esc(TYPE_LABEL[nextShown.type])}</strong>${sizeText(nextShown, plan.unit) ? `, ${esc(sizeText(nextShown, plan.unit))}` : ''}${nextShown.target ? `<br><span class="muted small">${esc(nextShown.target)}</span>` : ''}</span><span class="muted small" style="white-space:nowrap">${esc(fmtDay(nextShown.scheduled_date))}</span></button></div></section>` : ''}
+        ${nextShown ? `<section><span class="label">Next up</span><div><button class="row-btn" data-action="open-log" data-id="${nextShown.id}"><span><strong>${esc(TYPE_LABEL[nextShown.type])}</strong>${[sizeText(nextShown, plan.unit), nextShown.target].some(Boolean) ? `<br><span class="muted small">${esc([sizeText(nextShown, plan.unit), nextShown.target].filter(Boolean).join(' '))}</span>` : ''}</span><span class="muted small" style="white-space:nowrap">${esc(fmtDay(nextShown.scheduled_date))}</span></button></div></section>` : ''}
         <section><div><button class="btn" data-action="add-run" data-date="${today}">Add an unplanned run</button></div></section>
       </aside>
     </div>`;
@@ -1584,7 +1589,10 @@ function openLog(wid) {
   state.sheet = { mode: 'log', wid, planId: plan.id };
   $('sheet-title').textContent = TYPE_LABEL[w.type];
   const size = sizeText(w, plan.unit);
-  $('sheet-sub').textContent = [fmtDay(w.scheduled_date), isMoved(w) && `Moved from ${fmtDay(w.original_date)}`, w.plan_week != null ? `Week ${w.plan_week}` : 'Unplanned', size && `Planned ${size}`, w.target, w.notes].filter(Boolean).join(' · ');
+  $('sheet-sub').textContent = [fmtDay(w.scheduled_date), isMoved(w) && `Moved from ${fmtDay(w.original_date)}`, w.plan_week != null ? `Week ${w.plan_week}` : 'Unplanned'].filter(Boolean).join(' · ');
+  const work = [size, w.target].filter(Boolean).join(' ');
+  $('sheet-work').textContent = work; $('sheet-work').hidden = !work;
+  $('sheet-note').textContent = w.notes || ''; $('sheet-note').hidden = !w.notes;
   $('add-fields').hidden = true;
   $('status-field').hidden = w.plan_week == null;
   const logged = w.status === 'done' || w.status === 'skipped';
@@ -1613,6 +1621,7 @@ function openAdd(date) {
   state.sheet = { mode: 'add', planId: plan.id };
   $('sheet-title').textContent = 'Add a run';
   $('sheet-sub').textContent = 'It counts toward your actual distance, not the plan.';
+  $('sheet-work').hidden = true; $('sheet-note').hidden = true;
   $('add-fields').hidden = false;
   $('sheet-links').hidden = true;
   $('status-field').hidden = true;
