@@ -410,19 +410,26 @@
   function drawFitness(host, [from, upto]) {
     const rows = st.training.daily.filter(d => d[0] >= from && d[0] <= upto);
     if (rows.length < 2) { host.innerHTML = ''; return; }
-    const width = Math.max(260, host.clientWidth || 600), height = 220;
+    const width = Math.max(260, host.clientWidth || 600), height = 260;
     const m = { l: 34, r: 12, t: 16, b: 24 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
     const day0 = toUtc(rows[0][0]), day1 = Math.max(toUtc(rows[rows.length - 1][0]), day0 + 864e5);
     const X = iso => m.l + ((toUtc(iso) - day0) / (day1 - day0)) * pw;
-    const { top, step } = niceScale(Math.max(...rows.map(d => Math.max(d[2], d[3]))), 10);
-    const Y = v => m.t + ph - (v / top) * ph;
-    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Fitness and fatigue over time">`;
-    for (let v = 0; v <= top + step / 2; v += step) {
-      svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`;
+    /* Form (fitness − fatigue) is usually negative while building, so the axis goes below zero. */
+    const form = d => d[2] - d[3];
+    const hiV = Math.max(...rows.map(d => Math.max(d[2], d[3], form(d)))), loV = Math.min(0, ...rows.map(form));
+    const { step } = niceScale(hiV - loV, 10);
+    const top = Math.max(step, Math.ceil(hiV / step) * step), bottom = Math.floor(loV / step) * step;
+    const Y = v => m.t + ph - ((v - bottom) / (top - bottom)) * ph;
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Fitness, fatigue and form over time">`;
+    for (let v = bottom; v <= top + step / 2; v += step) {
+      svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v === 0 ? 'var(--muted)' : 'var(--line)'}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v < 0 ? '−' : ''}${Math.abs(Math.round(v))}</text>`;
     }
     svg += dateTicks(day0, day1, X, width, height, m);
-    const line = (k, color) => `<path d="${rows.map((d, i) => `${i ? 'L' : 'M'}${X(d[0]).toFixed(1)} ${Y(d[k]).toFixed(1)}`).join('')}" fill="none" stroke="var(${color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-    svg += line(3, '--c-tempo') + line(2, '--primary');
+    const pathOf = f => rows.map((d, i) => `${i ? 'L' : 'M'}${X(d[0]).toFixed(1)} ${Y(f(d)).toFixed(1)}`).join('');
+    const line = (f, color) => `<path d="${pathOf(f)}" fill="none" stroke="var(${color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    /* Form as a shaded band from zero, so it reads apart from the two lines. */
+    svg += `<path d="${pathOf(form)}L${X(rows[rows.length - 1][0]).toFixed(1)} ${Y(0)}L${X(rows[0][0]).toFixed(1)} ${Y(0)}Z" fill="var(--c-run)" fill-opacity=".18" stroke="none"/>`;
+    svg += line(form, '--c-run') + line(d => d[3], '--c-tempo') + line(d => d[2], '--primary');
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
     const every = Math.max(1, Math.floor(rows.length / pw));
@@ -447,13 +454,13 @@
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
         ${withRef.length ? '<div class="chart" id="stats-refpace"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
         <p class="muted small">Heat raises heart rate at the same effort, so warm runs read slower. They’re marked, not corrected.</p></section>
-      <section class="chart-card full"><div class="runs-head"><h2>Fitness and fatigue</h2>${range.select}</div>
+      <section class="chart-card full"><div class="runs-head"><h2>Fitness, fatigue and form</h2>${range.select}</div>
         <section class="stats run-facts">
           <div class="stat"><span class="label">Fitness</span><strong>${Math.round(nowRow[2])}</strong><span class="muted small">42-day load</span></div>
           <div class="stat"><span class="label">Fatigue</span><strong>${Math.round(nowRow[3])}</strong><span class="muted small">7-day load</span></div>
           <div class="stat"><span class="label">Form</span><strong>${Math.round(nowRow[2] - nowRow[3])}</strong><span class="muted small">Fitness − fatigue</span></div>
         </section>
-        <div class="chart-key"><span style="--k:var(--primary)"><i></i>Fitness</span><span style="--k:var(--c-tempo)"><i></i>Fatigue</span></div>
+        <div class="chart-key"><span style="--k:var(--primary)"><i></i>Fitness</span><span style="--k:var(--c-tempo)"><i></i>Fatigue</span><span style="--k:var(--c-run)"><i></i>Form (shaded from zero)</span></div>
         <div class="chart" id="stats-fitness"></div>
         <p class="muted small">Load is Banister’s TRIMP: minutes, weighted more the harder your heart works. Fitness and fatigue are its 42- and 7-day averages (Banister’s model, as in TrainingPeaks and Runalyze). A picture of your training, not a prediction.${est ? ` ${plural(est, 'run')}${esc(range.label)} had no heart rate, so their load is estimated from their minutes.` : ''}</p></section>`;
   }
