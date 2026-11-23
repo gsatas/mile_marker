@@ -48,17 +48,23 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const planFile = id => path.join(PLANS_DIR, `${id}.json`);
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
-/* Personal settings for the achievements run_smooth works out (it reads this file). Each field may be null. */
+/* Personal settings for the achievements and training numbers run_smooth works out (it reads
+   this file). Each field may be null. */
 function readSettings() {
   try { return cleanSettings(JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))); } catch (e) { return cleanSettings({}); }
 }
 function cleanSettings(v) {
   const s = isObject(v) ? v : {};
   const str = (x, re) => (typeof x === 'string' && re.test(x) ? x : null);
+  const int = (x, lo, hi) => (Number.isInteger(x) && x >= lo && x <= hi ? x : null);
   return {
     birthday: str(s.birthday, /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/),
     home_place: str(s.home_place, /^[^\u0000-\u001f]{1,120}$/),
-    home_tz: str(s.home_tz, /^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/)
+    home_tz: str(s.home_tz, /^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/),
+    /* Heart rate, for training load (Banister's TRIMP) and pace at a fixed heart rate. */
+    hr_max: int(s.hr_max, 120, 230),
+    hr_rest: int(s.hr_rest, 30, 100),
+    trimp_formula: s.trimp_formula === 'men' || s.trimp_formula === 'women' ? s.trimp_formula : null
   };
 }
 
@@ -238,6 +244,7 @@ async function handleApi(req, res, pathname) {
   /* A light street map for a box, drawn behind a run's route (run_smooth's local map store). */
   if (pathname.startsWith('/api/streets/')) return proxySmooth(req, res, pathname.slice('/api'.length), STREETS_ROUTES);
   if (pathname === '/api/achievements') return proxySmooth(req, res, '/achievements', [['GET', /^\/achievements$/]]);
+  if (pathname === '/api/training') return proxySmooth(req, res, '/training', [['GET', /^\/training$/]]);
   if (pathname === '/api/settings') {
     if (req.method === 'GET') return send(res, 200, readSettings());
     if (req.method !== 'PUT') return send(res, 405, { error: 'Method not allowed.' });

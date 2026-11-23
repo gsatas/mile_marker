@@ -462,7 +462,7 @@ details.token-box[open] > summary { margin-bottom: 4px; }
 
     <form class="step" id="about-form">
       <h2>About you</h2>
-      <p class="muted">Used for the birthday, anniversary and travel achievements on the Stats tab.</p>
+      <p class="muted">Used for the birthday, anniversary and travel achievements, and the training numbers, on the Stats tab.</p>
       <fieldset>
         <legend>Birthday</legend>
         <div class="two">
@@ -475,6 +475,20 @@ details.token-box[open] > summary { margin-bottom: 4px; }
       <label class="field"><span>Home time zone</span><select id="home-tz"></select>
         <span class="small muted">For Jet Lag: running somewhere else when it’s the middle of the night at home.</span></label>
       <p class="small muted" id="anniversary-note" hidden></p>
+      <fieldset>
+        <legend>Heart rate</legend>
+        <p class="small muted">For training load and pace at a fixed heart rate on the Stats tab.</p>
+        <div class="two">
+          <label class="field"><span class="small muted">Max (bpm)</span><input id="hr-max" type="number" inputmode="numeric" min="120" max="230" step="1"></label>
+          <label class="field"><span class="small muted">Resting (bpm)</span><input id="hr-rest" type="number" inputmode="numeric" min="30" max="100" step="1"></label>
+        </div>
+        <span class="small muted">Resting: lying still just after waking. A best guess for max is fine; the trends hold up even if it's a few beats off.</span>
+        <label class="field"><span class="small muted">Load formula</span><select id="trimp-formula">
+          <option value="">Not set</option>
+          <option value="men">Banister, men's weighting (1.92)</option>
+          <option value="women">Banister, women's weighting (1.67)</option>
+        </select><span class="small muted">Banister's TRIMP weights hard minutes more. He published one weighting from men and one from women; either works for following your own trend.</span></label>
+      </fieldset>
       <p class="form-error" id="about-error" hidden></p>
       <div class="actions"><button class="btn primary" type="submit" id="about-save">Save</button></div>
     </form>
@@ -1380,6 +1394,9 @@ async function loadAbout() {
   if (!zones.includes(tz)) zones.unshift(tz);
   $('home-tz').innerHTML = zones.map(z => `<option value="${esc(z)}">${esc(z.replace(/_/g, ' '))}</option>`).join('');
   $('home-tz').value = tz;
+  $('hr-max').value = settings.hr_max ?? '';
+  $('hr-rest').value = settings.hr_rest ?? '';
+  $('trimp-formula').value = settings.trimp_formula || '';
   const ann = ach && ach.anniversary;
   $('anniversary-note').hidden = !ann;
   if (ann) $('anniversary-note').textContent = `Your anniversary is ${fmtShort(ann)}, the date of your first run of ${ann.slice(0, 4)}.`;
@@ -1392,12 +1409,17 @@ async function saveAbout(e) {
   const err = $('about-error');
   err.hidden = true;
   if (!!m !== !!d) { err.textContent = 'Choose both the month and the day of your birthday, or neither.'; err.hidden = false; return; }
+  const bpm = (id, lo, hi) => { const v = $(id).value.trim(); return v === '' ? null : Number.isInteger(Number(v)) && +v >= lo && +v <= hi ? +v : NaN; };
+  const hrMax = bpm('hr-max', 120, 230), hrRest = bpm('hr-rest', 30, 100);
+  if (Number.isNaN(hrMax) || Number.isNaN(hrRest)) { err.textContent = 'Heart rates are whole numbers: max between 120 and 230, resting between 30 and 100.'; err.hidden = false; return; }
+  if (hrMax && hrRest && hrRest >= hrMax - 40) { err.textContent = 'Resting heart rate should be well below max.'; err.hidden = false; return; }
   about.saving = true; $('about-save').disabled = true;
   try {
     const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ birthday: m ? `${m}-${d}` : null, home_place: $('home-place').value || null, home_tz: $('home-tz').value || null }) });
+      body: JSON.stringify({ birthday: m ? `${m}-${d}` : null, home_place: $('home-place').value || null, home_tz: $('home-tz').value || null,
+        hr_max: hrMax, hr_rest: hrRest, trimp_formula: $('trimp-formula').value || null }) });
     if (!res.ok) throw new Error();
-    toast('Settings saved. Achievements will update.');
+    toast('Settings saved. Achievements and training numbers will update.');
     if (window.MileStats && window.MileStats.refreshAchievements) window.MileStats.refreshAchievements();
   } catch (x) {
     err.textContent = 'Your settings couldn’t be saved. Check that Mile Marker is running and try again.'; err.hidden = false;
