@@ -13,10 +13,17 @@
     unit: readUnit(), range: readRange(), sort: { key: 'start', dir: -1 }, runId: null,
     page: null, ach: null, achError: '', achLoading: false, achFilter: 'all',
     shoes: null, shoesError: '', shoeEdit: null, shoeFormError: '',
-    training: null, trError: '', trLoading: false
+    training: null, trError: '', trLoading: false, open: readOpen()
   };
 
   /* ---------- Helpers (own copies, so this file stands alone) ---------- */
+  /* Folded cards: which are open, per device. */
+  function readOpen() { try { return new Set(JSON.parse(localStorage.getItem('mile-marker-stats-open') || '[]')); } catch (e) { return new Set(); } }
+  function saveOpen() { try { localStorage.setItem('mile-marker-stats-open', JSON.stringify([...st.open])); } catch (e) { /* per-device convenience only */ } }
+  /* A card folded to its title (and a one-line summary) until the title is clicked. */
+  const fold = (id, title, teaser, body, cls = '') => `<details class="fold ${cls}" data-fold="${id}" ${st.open.has(id) ? 'open' : ''}>
+      <summary><h2>${title}</h2>${teaser ? `<span class="muted small teaser">${teaser}</span>` : ''}</summary>
+      <div class="chart-card">${body}</div></details>`;
   function readUnit() { try { return localStorage.getItem(UNIT_KEY) === 'km' ? 'km' : 'mi'; } catch (e) { return 'mi'; } }
   function readRange() { try { return localStorage.getItem(RANGE_KEY) || 'since'; } catch (e) { return 'since'; } }
   function saveRange(v) { try { localStorage.setItem(RANGE_KEY, v); } catch (e) { /* per-device convenience only */ } }
@@ -484,11 +491,11 @@
   function zonesCard(list) {
     const S = st.training.settings, rows = zoneWeeks(list, today());
     const last4 = rows.slice(-4).reduce((a, r) => a.map((v, k) => v + r.z[k]), [0, 0, 0]), tot = last4.reduce((a, v) => a + v, 0);
-    return `<section class="chart-card full"><h2>Intensity</h2>
+    return fold('intensity', 'Intensity', tot ? `${Math.round(last4[0] / tot * 100)}% easy, last 4 weeks` : '', `
       <p class="muted">Minutes each week by heart rate. ${tot ? `Last 4 weeks: <b>${Math.round(last4[0] / tot * 100)}% easy</b>.` : ''} Most endurance athletes do about 80% of their training easy; for keeping a comeback steady, more is fine.</p>
       <div class="chart-key"><span style="--k:var(--c-easy)"><i class="bar"></i>Easy, under ${S.easy_max} bpm</span><span style="--k:var(--c-tempo)"><i class="bar"></i>Moderate</span><span style="--k:var(--c-intervals)"><i class="bar"></i>Hard, ${S.hard_min}+ bpm</span></div>
       <div class="chart" id="stats-zones"></div>
-      <p class="muted small">Easy ends at ${S.hr_easy_max ? 'your setting' : '80% of max heart rate'}, about where breathing first picks up (the first ventilatory threshold); hard starts at 90% of max. Formula zones are rough: if ${S.easy_max} bpm doesn’t feel like the point where you could no longer talk in full sentences, set your own in <a href="#settings">Settings</a>.</p></section>`;
+      <p class="muted small">Easy ends at ${S.hr_easy_max ? 'your setting' : '80% of max heart rate'}, about where breathing first picks up (the first ventilatory threshold); hard starts at 90% of max. Formula zones are rough: if ${S.easy_max} bpm doesn’t feel like the point where you could no longer talk in full sentences, set your own in <a href="#settings">Settings</a>.</p>`);
   }
 
   /* Central Park climbs and full loops: the same stretch every time, so times compare directly. */
@@ -511,9 +518,10 @@
     const loopTable = loops.length ? `<h3 class="small-h">Full loops</h3><div class="scroll"><table><thead><tr><th>Date</th><th class="n wide">Distance</th><th class="n">Time</th><th class="n">GAP</th><th class="n">Avg HR</th>${ref ? `<th class="n">At ${ref} bpm</th>` : ''}</tr></thead><tbody>${loops.slice(0, 8).map(({ r, x }) =>
       `<tr><td class="nw"><a href="#stats/${r.id}">${esc(runDay(r.date))}</a></td><td class="n wide">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td><td class="n">${fmtPace(perUnit(x.gap_s_per_km))}</td><td class="n">${hr(x.hr_avg)}</td>${ref ? `<td class="n">${fmtPace(perUnit(x.pace_at_ref_s_per_km))}</td>` : ''}</tr>`).join('')}</tbody></table></div>
       <p class="muted small">The whole run, including getting to and from the loop.</p>` : '';
-    return `<section class="chart-card full bench"><h2>Central Park benchmarks</h2>
+    const hh = efforts.harlem_hill, hhBest = hh && Math.min(...hh.map(o => o.e.secs));
+    return fold('bench', 'Central Park benchmarks', hh ? `Harlem Hill best ${clock(hhBest)}` : '', `
       <p class="muted">The same stretch every time, so these compare directly: the same time at a lower heart rate is progress too. Highlighted: fastest.</p>
-      ${keys.map(segTable).join('')}${loopTable}</section>`;
+      ${keys.map(segTable).join('')}${loopTable}`, 'bench');
   }
 
   /* Equivalent race times from your best recent race (Daniels' VDOT). */
@@ -529,9 +537,10 @@
     const races = [...t.races].sort((a, b) => b.date.localeCompare(a.date));
     const table = `<details><summary class="small">All races (${races.length})</summary><div class="scroll"><table><thead><tr><th>Date</th><th class="n">Distance</th><th class="n">Time</th><th class="n">VDOT</th><th>Effort</th></tr></thead><tbody>${races.map(x =>
       `<tr><td class="nw"><a href="#stats/${x.id}">${esc(runDay(x.date))}</a></td><td class="n">${two(dist(x.distance_m))}</td><td class="n">${clock(x.secs)}</td><td class="n">${one(x.vdot)}</td><td class="small">${esc(effortWord[x.effort])}${x.hr_share ? ` <span class="muted">(${Math.round(x.hr_share * 100)}% of max HR)</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
-    return `<section class="chart-card full"><h2>Race predictor</h2>${head}
+    const five = p && p.times.find(x => x.key === '5k');
+    return fold('predict', 'Race predictor', five ? `5K ${p.effort === 'below' ? '≤ ' : ''}${clock(five.secs)}` : '', `${head}
       <p class="muted small">Daniels’ VDOT: the time you could run at other distances with the same fitness, from your best race in the last 120 days. It assumes an all-out race and training for the distance, so it’s optimistic for distances you haven’t built up to; the half most of all, until your long runs are longer. A race averaging under 85% of max heart rate counts as below race effort.</p>
-      ${table}</section>`;
+      ${table}`);
   }
 
   function trainingSection(range) {
@@ -552,7 +561,7 @@
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
         ${withRef.length ? '<div class="chart" id="stats-refpace"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
         <p class="muted small">Heat raises heart rate at the same effort, so warm runs read slower. They’re marked, not corrected.</p></section>
-      <section class="chart-card full"><div class="runs-head"><h2>Fitness, fatigue and form</h2>${range.select}</div>
+      ${fold('fitness', 'Fitness, fatigue and form', `Fitness ${Math.round(nowRow[2])} · form ${Math.round(nowRow[2] - nowRow[3]) < 0 ? '−' : ''}${Math.abs(Math.round(nowRow[2] - nowRow[3]))}`, `${range.select}
         <section class="stats run-facts">
           <div class="stat"><span class="label">Fitness</span><strong>${Math.round(nowRow[2])}</strong><span class="muted small">42-day load</span></div>
           <div class="stat"><span class="label">Fatigue</span><strong>${Math.round(nowRow[3])}</strong><span class="muted small">7-day load</span></div>
@@ -560,7 +569,7 @@
         </section>
         <div class="chart-key"><span style="--k:var(--primary)"><i></i>Fitness</span><span style="--k:var(--c-tempo)"><i></i>Fatigue</span><span style="--k:var(--c-run)"><i></i>Form (shaded from zero)</span></div>
         <div class="chart" id="stats-fitness"></div>
-        <p class="muted small">Load is Banister’s TRIMP: minutes, weighted more the harder your heart works. Fitness and fatigue are its 42- and 7-day averages (Banister’s model, as in TrainingPeaks and Runalyze). A picture of your training, not a prediction.${est ? ` ${plural(est, 'run')}${esc(range.label)} had no heart rate, so their load is estimated from their minutes.` : ''}</p></section>
+        <p class="muted small">Load is Banister’s TRIMP: minutes, weighted more the harder your heart works. Fitness and fatigue are its 42- and 7-day averages (Banister’s model, as in TrainingPeaks and Runalyze). A picture of your training, not a prediction.${est ? ` ${plural(est, 'run')}${esc(range.label)} had no heart rate, so their load is estimated from their minutes.` : ''}</p>`)}
       ${zonesCard(runs())}${extra}`;
   }
 
@@ -1365,6 +1374,17 @@
     if (!(await saveShoes({ ...st.shoes, shoes: old ? list.map(s => (s.id === key ? shoe : s)) : [...list, shoe] }))) st.shoeEdit = key;
     render();
   });
+  /* toggle doesn't bubble: listen in the capture phase. Opening redraws so its charts get a width;
+     a card rendered already open fires toggle too, but then nothing has changed. */
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (!d.dataset || !d.dataset.fold) return;
+    const id = d.dataset.fold;
+    if (d.open === st.open.has(id)) return;
+    if (d.open) st.open.add(id); else st.open.delete(id);
+    saveOpen();
+    if (d.open) render();
+  }, true);
   document.addEventListener('change', e => {
     if (e.target.dataset && e.target.dataset.shoeRun) {
       const runsMap = { ...st.shoes.runs };
