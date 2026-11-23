@@ -306,7 +306,7 @@
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
     attachTip(host, width, pts.map(p => ({ x: X(p.r.date), p })), ({ p }) =>
-      `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${two(dist(p.r.distance_m))} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}`,
+      `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${two(dist(p.r.distance_m))} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}${notablesOf(p.r.id).length ? `<br>${notableText(notablesOf(p.r.id)[0], p.r.date)}` : ''}`,
       ({ p }) => { location.hash = `stats/${p.r.id}`; });
   }
   /* Date ticks along the bottom: years over long spans, months over a season, otherwise days.
@@ -345,6 +345,17 @@
   }
   const trOf = id => (st.training && st.training.runs && st.training.runs[String(id)]) || null;
   const perUnit = sPerKm => (sPerKm == null ? null : sPerKm * unitM() / 1000);
+  /* Notables: the measures a run beat every run back to some date (run_smooth's notables()). */
+  const NOTABLE = { longest: 'Longest run', duration: 'Longest run by time', fastest: 'Fastest pace', climb: 'Most climb',
+    earliest: 'Earliest start', latest: 'Latest start', warmest: 'Warmest run', coldest: 'Coldest run',
+    hr_avg_high: 'Highest average heart rate', hr_avg_low: 'Lowest average heart rate', hr_max_high: 'Highest max heart rate',
+    hr_max_low: 'Lowest max heart rate', cadence_high: 'Highest cadence', cadence_low: 'Lowest cadence' };
+  function notableText(n, runDate) {
+    const when = n.since ? ` since ${fmtDate(n.since, toUtc(runDate) - toUtc(n.since) > 300 * 864e5 ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' })}` : '';
+    if (n.m === 'place') return `First run in ${esc(n.place)}${when}`;
+    return `${NOTABLE[n.m] || esc(n.m)}${when || ' ever'}`;
+  }
+  const notablesOf = id => (trOf(id) || {}).notables || [];
   const SPIKE_WORD = { small: 'small spike', moderate: 'moderate spike', large: 'large spike' };
   const pctOver = ratio => `${ratio >= 1 ? '+' : '−'}${Math.round(Math.abs(ratio - 1) * 100)}%`;
   const trNeeds = () => !st.training || (st.training.settings.needs || []).length > 0;
@@ -1241,6 +1252,13 @@
     });
   }
 
+  function notableBlock(id, date) {
+    const ns = notablesOf(id);
+    if (!ns.length) return '';
+    const li = n => `<li>${notableText(n, date)}${n.m === 'place' && !n.since ? '' : ` <span class="muted small">${n.since ? `· beat ${plural(n.n, 'run')}` : `· all ${plural(n.n, 'run')} before`}</span>`}</li>`;
+    return `<section class="notables"><h2 class="small-h">Notable</h2><ul>${ns.slice(0, 3).map(li).join('')}</ul>
+      ${ns.length > 3 ? `<details><summary class="small">${ns.length - 3} more</summary><ul>${ns.slice(3).map(li).join('')}</ul></details>` : ''}</section>`;
+  }
   function renderRun(root, id) {
     const row = runs().find(r => r.id === id) || ((st.index && st.index.runs) || []).find(r => r.id === id);
     const entry = details.get(id);
@@ -1299,6 +1317,7 @@
         ${x && x.hr_avg != null ? `<div class="stat"><span class="label">Heart rate</span><strong>${Math.round(x.hr_avg)}<small> bpm</small></strong></div>` : ''}
         ${x && x.trimp != null ? `<div class="stat"><span class="label">Load${x.trimp_est ? ' (est.)' : ''}</span><strong>${Math.round(x.trimp)}</strong></div>` : ''}
       </section>
+      ${notableBlock(id, date)}
       ${trLine.length ? `<p class="small">${trLine.join('<br>')}</p>` : ''}
       ${weather || a.notes ? `<p class="muted">${esc(weather)}${filled ? ' <span class="small">(weather from Open-Meteo)</span>' : ''}${a.notes ? `${weather ? '<br>' : ''}${esc(a.notes)}` : ''}</p>` : ''}
       ${runShoe(id, date)}
