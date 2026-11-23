@@ -1318,7 +1318,6 @@
         ${x && x.trimp != null ? `<div class="stat"><span class="label">Load${x.trimp_est ? ' (est.)' : ''}</span><strong>${Math.round(x.trimp)}</strong></div>` : ''}
       </section>
       ${notableBlock(id, date)}
-      ${trLine.length ? `<p class="small">${trLine.join('<br>')}</p>` : ''}
       ${weather || a.notes ? `<p class="muted">${esc(weather)}${filled ? ' <span class="small">(weather from Open-Meteo)</span>' : ''}${a.notes ? `${weather ? '<br>' : ''}${esc(a.notes)}` : ''}</p>` : ''}
       ${runShoe(id, date)}
       ${runAchievements(id)}
@@ -1332,7 +1331,8 @@
       <section class="run-tracks"><div class="readout" id="run-readout" aria-live="off">Hover or touch a chart to see each point.</div>
         ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div></div>`).join('')}
         <p class="muted small">Distance along the run in ${esc(st.unit)}. Pace is averaged over 200 m of moving time; pauses are left out.</p></section>`
-      : '<p class="muted">This run has no recorded track, so there are no splits or charts.</p>'}`;
+      : '<p class="muted">This run has no recorded track, so there are no splits or charts.</p>'}
+      ${trLine.length ? `<section class="notables run-training"><h2 class="small-h">Training</h2><ul>${trLine.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}`;
     if (!s) return;
     cursorHooks = [];
     const rows = sampled(s);
