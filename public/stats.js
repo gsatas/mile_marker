@@ -648,10 +648,10 @@
     root.innerHTML = `${head()}
       <section class="stats">${periods(list, t, st.index.since).map(tile).join('')}</section>
       <div class="charts">
-        <section class="chart-card full"><h2>Weekly distance</h2>
+        <section class="chart-card"><h2>Weekly distance</h2>
           <p class="muted">${wkMax > 0 ? `Biggest week: ${one(wkMax)} ${esc(st.unit)}.` : 'No runs in these weeks.'} Shaded: this week.</p>
           <div class="chart" id="stats-weekly"></div></section>
-        <section class="chart-card full"><div class="runs-head"><h2>Pace</h2>${range.select}</div>
+        <section class="chart-card"><div class="runs-head"><h2>Pace</h2>${range.select}</div>
           <p class="muted">Minutes per ${esc(st.unit)}, from moving time. Faster is higher.</p>
           <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
           <div class="chart" id="stats-pace"></div></section>
