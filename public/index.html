@@ -314,7 +314,7 @@ details.numbers .scroll { margin-top: 10px; }
   .run-table th, .run-table td { padding-inline: 7px; }
 }
 /* Phones show date, distance, time and pace; climb and temperature need a wider screen. */
-@media (max-width: 479px) { .run-table .wide { display: none; } }
+@media (max-width: 479px) { .run-table .wide, .bench .wide { display: none; } }
 /* Achievements (#stats/achievements, plus a summary on Stats and a list on each run) */
 .ach-summary, .ach-block { display: grid; gap: 12px; }
 .ach-summary h2, .ach-block h2 { font: 800 24px/1.1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
@@ -483,6 +483,8 @@ details.token-box[open] > summary { margin-bottom: 4px; }
           <label class="field"><span class="small muted">Resting (bpm)</span><input id="hr-rest" type="number" inputmode="numeric" min="30" max="100" step="1"></label>
         </div>
         <span class="small muted">Resting: lying still just after waking. A best guess for max is fine; the trends hold up even if it's a few beats off.</span>
+        <label class="field"><span class="small muted">Top of easy (bpm, optional)</span><input id="hr-easy" type="number" inputmode="numeric" min="100" max="220" step="1" placeholder="80% of max">
+          <span class="small muted">The highest heart rate where you could still talk in full sentences. Left empty, it’s 80% of max.</span></label>
         <label class="field"><span class="small muted">Load formula</span><select id="trimp-formula">
           <option value="">Not set</option>
           <option value="men">Banister, men's weighting (1.92)</option>
@@ -1397,6 +1399,7 @@ async function loadAbout() {
   $('hr-max').value = settings.hr_max ?? '';
   $('hr-rest').value = settings.hr_rest ?? '';
   $('trimp-formula').value = settings.trimp_formula || '';
+  $('hr-easy').value = settings.hr_easy_max ?? '';
   const ann = ach && ach.anniversary;
   $('anniversary-note').hidden = !ann;
   if (ann) $('anniversary-note').textContent = `Your anniversary is ${fmtShort(ann)}, the date of your first run of ${ann.slice(0, 4)}.`;
@@ -1410,14 +1413,15 @@ async function saveAbout(e) {
   err.hidden = true;
   if (!!m !== !!d) { err.textContent = 'Choose both the month and the day of your birthday, or neither.'; err.hidden = false; return; }
   const bpm = (id, lo, hi) => { const v = $(id).value.trim(); return v === '' ? null : Number.isInteger(Number(v)) && +v >= lo && +v <= hi ? +v : NaN; };
-  const hrMax = bpm('hr-max', 120, 230), hrRest = bpm('hr-rest', 30, 100);
-  if (Number.isNaN(hrMax) || Number.isNaN(hrRest)) { err.textContent = 'Heart rates are whole numbers: max between 120 and 230, resting between 30 and 100.'; err.hidden = false; return; }
+  const hrMax = bpm('hr-max', 120, 230), hrRest = bpm('hr-rest', 30, 100), hrEasy = bpm('hr-easy', 100, 220);
+  if (Number.isNaN(hrMax) || Number.isNaN(hrRest) || Number.isNaN(hrEasy)) { err.textContent = 'Heart rates are whole numbers: max between 120 and 230, resting between 30 and 100, top of easy between 100 and 220.'; err.hidden = false; return; }
+  if (hrEasy && hrMax && hrEasy >= hrMax) { err.textContent = 'The top of easy should be below your max heart rate.'; err.hidden = false; return; }
   if (hrMax && hrRest && hrRest >= hrMax - 40) { err.textContent = 'Resting heart rate should be well below max.'; err.hidden = false; return; }
   about.saving = true; $('about-save').disabled = true;
   try {
     const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ birthday: m ? `${m}-${d}` : null, home_place: $('home-place').value || null, home_tz: $('home-tz').value || null,
-        hr_max: hrMax, hr_rest: hrRest, trimp_formula: $('trimp-formula').value || null }) });
+        hr_max: hrMax, hr_rest: hrRest, hr_easy_max: hrEasy, trimp_formula: $('trimp-formula').value || null }) });
     if (!res.ok) throw new Error();
     toast('Settings saved. Achievements and training numbers will update.');
     if (window.MileStats && window.MileStats.refreshAchievements) window.MileStats.refreshAchievements();

@@ -64,6 +64,7 @@ function cleanSettings(v) {
     /* Heart rate, for training load (Banister's TRIMP) and pace at a fixed heart rate. */
     hr_max: int(s.hr_max, 120, 230),
     hr_rest: int(s.hr_rest, 30, 100),
+    hr_easy_max: int(s.hr_easy_max, 100, 220),
     trimp_formula: s.trimp_formula === 'men' || s.trimp_formula === 'women' ? s.trimp_formula : null
   };
 }

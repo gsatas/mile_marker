@@ -437,12 +437,110 @@
       `<b>${esc(runDay(d[0]))}</b>Fitness ${Math.round(d[2])} · Fatigue ${Math.round(d[3])}<br>Form ${Math.round(d[2] - d[3])}${d[1] ? `<br>Load that day: ${Math.round(d[1])}` : ''}`);
   }
 
+  /* Weekly minutes easy / moderate / hard, from heart rate (last 12 weeks, like the weekly chart). */
+  const ZONE_COLORS = ['--c-easy', '--c-tempo', '--c-intervals'];
+  function zoneWeeks(list, t) {
+    const last = monday(t), withHr = list.filter(r => (trOf(r.id) || {}).zones_s).map(r => r.date).sort(), rows = [];
+    let first = addDays(last, -11 * 7);
+    /* Not the weeks before heart rate was recorded: start at the first week with it. */
+    if (withHr.length && monday(withHr[0]) > first) first = monday(withHr[0]);
+    for (let w = first; w <= last; w = addDays(w, 7)) {
+      const rs = list.filter(r => r.date >= w && r.date <= addDays(w, 6));
+      const z = [0, 0, 0];
+      let without = 0;
+      rs.forEach(r => { const x = trOf(r.id); if (x && x.zones_s) x.zones_s.forEach((v, i) => { z[i] += v; }); else without++; });
+      rows.push({ mon: w, z, without, n: rs.length, current: w === last });
+    }
+    return rows;
+  }
+  function drawZones(host, rows) {
+    const width = Math.max(260, host.clientWidth || 600), height = 220;
+    const m = { l: 34, r: 8, t: 16, b: 24 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
+    const band = pw / rows.length, mins = r => r.z.reduce((a, v) => a + v, 0) / 60;
+    const { top, step } = niceScale(Math.max(0, ...rows.map(mins)), 60);
+    const Y = v => m.t + ph - (v / top) * ph, X = i => m.l + band * (i + 0.5);
+    const every = Math.max(1, Math.ceil(44 / band)), w = Math.min(band * 0.62, 34);
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Minutes easy, moderate and hard each week">`;
+    for (let v = 0; v <= top + step / 2; v += step) svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`;
+    rows.forEach((r, i) => {
+      if (r.current) svg += `<rect x="${m.l + band * i}" y="${m.t}" width="${band}" height="${ph}" fill="var(--sunk)"/>`;
+      if ((rows.length - 1 - i) % every === 0) svg += `<text x="${X(i)}" y="${height - 6}" text-anchor="middle">${esc(fmtDate(r.mon, { month: 'short', day: 'numeric' }))}</text>`;
+      let acc = 0;
+      r.z.forEach((v, k) => {
+        if (!v) return;
+        const y0 = Y(acc / 60), y1 = Y((acc + v) / 60);
+        svg += `<rect x="${X(i) - w / 2}" y="${y1}" width="${w}" height="${Math.max(0, y0 - y1)}" fill="var(${ZONE_COLORS[k]})"/>`;
+        acc += v;
+      });
+    });
+    svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
+    host.innerHTML = svg;
+    attachTip(host, width, rows.map((r, i) => ({ x: X(i), reach: band / 2, r })), ({ r }) => {
+      const total = r.z.reduce((a, v) => a + v, 0);
+      const parts = ['Easy', 'Moderate', 'Hard'].map((l, k) => `${l} ${Math.round(r.z[k] / 60)} min${total ? ` (${Math.round(r.z[k] / total * 100)}%)` : ''}`).join('<br>');
+      return `<b>Week of ${esc(fmtDate(r.mon, { month: 'short', day: 'numeric' }))}</b>${r.n ? parts : 'No runs'}${r.without ? `<br>${plural(r.without, 'run')} without heart rate` : ''}`;
+    });
+  }
+  function zonesCard(list) {
+    const S = st.training.settings, rows = zoneWeeks(list, today());
+    const last4 = rows.slice(-4).reduce((a, r) => a.map((v, k) => v + r.z[k]), [0, 0, 0]), tot = last4.reduce((a, v) => a + v, 0);
+    return `<section class="chart-card full"><h2>Intensity</h2>
+      <p class="muted">Minutes each week by heart rate. ${tot ? `Last 4 weeks: <b>${Math.round(last4[0] / tot * 100)}% easy</b>.` : ''} Most endurance athletes do about 80% of their training easy; for keeping a comeback steady, more is fine.</p>
+      <div class="chart-key"><span style="--k:var(--c-easy)"><i class="bar"></i>Easy, under ${S.easy_max} bpm</span><span style="--k:var(--c-tempo)"><i class="bar"></i>Moderate</span><span style="--k:var(--c-intervals)"><i class="bar"></i>Hard, ${S.hard_min}+ bpm</span></div>
+      <div class="chart" id="stats-zones"></div>
+      <p class="muted small">Easy ends at ${S.hr_easy_max ? 'your setting' : '80% of max heart rate'}, about where breathing first picks up (the first ventilatory threshold); hard starts at 90% of max. Formula zones are rough: if ${S.easy_max} bpm doesn’t feel like the point where you could no longer talk in full sentences, set your own in <a href="#settings">Settings</a>.</p></section>`;
+  }
+
+  /* Central Park climbs and full loops: the same stretch every time, so times compare directly. */
+  function benchCard() {
+    const t = st.training, segs = t.segments, byRun = runs().map(r => ({ r, x: trOf(r.id) })).filter(o => o.x);
+    const efforts = {};
+    byRun.forEach(({ r, x }) => (x.segments || []).forEach(e => { (efforts[e.seg] = efforts[e.seg] || []).push({ r, e }); }));
+    const loops = byRun.filter(o => o.x.cp_loop).sort((a, b) => b.r.start.localeCompare(a.r.start));
+    const keys = Object.keys(segs).filter(k => efforts[k]).sort((a, b) => (segs[a].dir === segs[b].dir ? 0 : segs[a].dir === 'up' ? -1 : 1));
+    if (!keys.length && !loops.length) return '';
+    const hr = v => (v == null ? '–' : Math.round(v));
+    const segTable = k => {
+      const list = efforts[k].sort((a, b) => b.r.start.localeCompare(a.r.start)), best = list.reduce((b, o) => (!b || o.e.secs < b.e.secs ? o : b), null);
+      const s = segs[k], unitLen = s.ref_m;
+      const rowsHtml = list.slice(0, 8).map(o => `<tr class="${o === best && list.length > 1 ? 'best' : ''}"><td class="nw"><a href="#stats/${o.r.id}">${esc(runDay(o.r.date))}</a></td><td class="n">${clock(o.e.secs)}</td><td class="n">${fmtPace(o.e.secs / dist(unitLen))}</td><td class="n">${hr(o.e.hr_avg)}</td><td class="n">${hr(o.e.hr_top)}</td></tr>`).join('');
+      return `<h3 class="small-h">${esc(s.name)} ${s.dir === 'up' ? 'climb' : 'descent'} <span class="muted small">${two(dist(s.ref_m))} ${esc(st.unit)}, ${s.dir === 'up' ? '+' : '−'}${fmtElev(Math.abs(s.climb_m))} ${st.unit === 'km' ? 'm' : 'ft'}${s.dir === 'up' ? ', counterclockwise' : ', clockwise'}</span></h3>
+        <div class="scroll"><table><thead><tr><th>Date</th><th class="n">Time</th><th class="n">Pace</th><th class="n">Avg HR</th><th class="n">HR at end</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+    };
+    const ref = t.ref_hr;
+    const loopTable = loops.length ? `<h3 class="small-h">Full loops</h3><div class="scroll"><table><thead><tr><th>Date</th><th class="n wide">Distance</th><th class="n">Time</th><th class="n">GAP</th><th class="n">Avg HR</th>${ref ? `<th class="n">At ${ref} bpm</th>` : ''}</tr></thead><tbody>${loops.slice(0, 8).map(({ r, x }) =>
+      `<tr><td class="nw"><a href="#stats/${r.id}">${esc(runDay(r.date))}</a></td><td class="n wide">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td><td class="n">${fmtPace(perUnit(x.gap_s_per_km))}</td><td class="n">${hr(x.hr_avg)}</td>${ref ? `<td class="n">${fmtPace(perUnit(x.pace_at_ref_s_per_km))}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+      <p class="muted small">The whole run, including getting to and from the loop.</p>` : '';
+    return `<section class="chart-card full bench"><h2>Central Park benchmarks</h2>
+      <p class="muted">The same stretch every time, so these compare directly: the same time at a lower heart rate is progress too. Highlighted: fastest.</p>
+      ${keys.map(segTable).join('')}${loopTable}</section>`;
+  }
+
+  /* Equivalent race times from your best recent race (Daniels' VDOT). */
+  function predictCard() {
+    const t = st.training, p = t.predict;
+    if (!t.races || !t.races.length) return '';
+    const raceRow = runs().find(r => p && r.id === p.from);
+    const floor = p && p.effort === 'below';
+    const head = p ? `<p>From <a href="#stats/${p.from}">${esc(raceRow && raceRow.notes ? raceRow.notes.split('\n')[0] : raceRow && raceRow.city ? `the ${raceRow.city} race` : 'your race')}, ${esc(runDay(p.date))}</a> (VDOT ${one(p.vdot)})${floor ? ', run below race effort, so these are a floor: you’re probably faster' : ''}:</p>
+      <section class="stats run-facts">${p.times.map(x => `<div class="stat"><span class="label">${esc(x.name)}</span><strong>${floor ? '<small>≤ </small>' : ''}${clock(x.secs)}</strong><span class="muted small">${fmtPace(paceOf(x.secs, x.distance_m))}/${esc(st.unit)}</span></div>`).join('')}</section>`
+      : '<p class="muted">No races in the last 120 days to predict from.</p>';
+    const effortWord = { race: 'Race effort', below: 'Below race effort', unknown: '–' };
+    const races = [...t.races].sort((a, b) => b.date.localeCompare(a.date));
+    const table = `<details><summary class="small">All races (${races.length})</summary><div class="scroll"><table><thead><tr><th>Date</th><th class="n">Distance</th><th class="n">Time</th><th class="n">VDOT</th><th>Effort</th></tr></thead><tbody>${races.map(x =>
+      `<tr><td class="nw"><a href="#stats/${x.id}">${esc(runDay(x.date))}</a></td><td class="n">${two(dist(x.distance_m))}</td><td class="n">${clock(x.secs)}</td><td class="n">${one(x.vdot)}</td><td class="small">${esc(effortWord[x.effort])}${x.hr_share ? ` <span class="muted">(${Math.round(x.hr_share * 100)}% of max HR)</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
+    return `<section class="chart-card full"><h2>Race predictor</h2>${head}
+      <p class="muted small">Daniels’ VDOT: the time you could run at other distances with the same fitness, from your best race in the last 120 days. It assumes an all-out race and training for the distance, so it’s optimistic for distances you haven’t built up to; the half most of all, until your long runs are longer. A race averaging under 85% of max heart rate counts as below race effort.</p>
+      ${table}</section>`;
+  }
+
   function trainingSection(range) {
     if (st.trError) return `<section class="chart-card full"><h2>Training</h2><p class="muted small">${esc(st.trError)}</p></section>`;
     if (!st.training) return '';
     const long = longRunCard();
+    const extra = `${benchCard()}${predictCard()}`;
     if (trNeeds()) {
-      return `${long}<section class="chart-card full"><h2>Load and pace at heart rate</h2>
+      return `${long}${extra}<section class="chart-card full"><h2>Load and pace at heart rate</h2>
         <p class="muted">Add your max and resting heart rate and a load formula in <a href="#settings">Settings</a> to see training load, fitness and fatigue, and pace at a fixed heart rate.</p></section>`;
     }
     const t = st.training, ref = t.ref_hr, nowRow = t.daily[t.daily.length - 1];
@@ -462,7 +560,8 @@
         </section>
         <div class="chart-key"><span style="--k:var(--primary)"><i></i>Fitness</span><span style="--k:var(--c-tempo)"><i></i>Fatigue</span><span style="--k:var(--c-run)"><i></i>Form (shaded from zero)</span></div>
         <div class="chart" id="stats-fitness"></div>
-        <p class="muted small">Load is Banister’s TRIMP: minutes, weighted more the harder your heart works. Fitness and fatigue are its 42- and 7-day averages (Banister’s model, as in TrainingPeaks and Runalyze). A picture of your training, not a prediction.${est ? ` ${plural(est, 'run')}${esc(range.label)} had no heart rate, so their load is estimated from their minutes.` : ''}</p></section>`;
+        <p class="muted small">Load is Banister’s TRIMP: minutes, weighted more the harder your heart works. Fitness and fatigue are its 42- and 7-day averages (Banister’s model, as in TrainingPeaks and Runalyze). A picture of your training, not a prediction.${est ? ` ${plural(est, 'run')}${esc(range.label)} had no heart rate, so their load is estimated from their minutes.` : ''}</p></section>
+      ${zonesCard(runs())}${extra}`;
   }
 
   /* ---------- Page ---------- */
@@ -556,6 +655,8 @@
     const refHost = document.getElementById('stats-refpace'), fitHost = document.getElementById('stats-fitness');
     if (refHost) drawRefPace(refHost, range.shown);
     if (fitHost) drawFitness(fitHost, rangeDays(range));
+    const zoneHost = document.getElementById('stats-zones');
+    if (zoneHost) drawZones(zoneHost, zoneWeeks(runs(), today()));
   }
 
   /* ---------- Achievements: computed by run_smooth from your runs since ACH_SINCE ---------- */
@@ -1164,6 +1265,8 @@
     const trLine = x ? [
       x.pace_at_ref_s_per_km != null && ref ? `Pace at ${ref} bpm: <b>${fmtPace(perUnit(x.pace_at_ref_s_per_km))}/${esc(st.unit)}</b>${x.warm ? ' (a warm run, so slower than it would be)' : ''}` : '',
       x.decoupling_pct != null ? `Decoupling: <b>${one(x.decoupling_pct)}%</b> <span class="muted">(how much pace per heartbeat dropped from the first half to the second; under 5% is steady)</span>` : '',
+      x.zones_s && st.training.settings.easy_max ? (() => { const z = x.zones_s, tot = z[0] + z[1] + z[2]; return tot ? `Intensity: <b>${Math.round(z[0] / tot * 100)}% easy</b> · ${Math.round(z[1] / tot * 100)}% moderate · ${Math.round(z[2] / tot * 100)}% hard` : ''; })() : '',
+      ...(x.segments || []).map(e => { const sg = st.training.segments[e.seg]; return sg ? `${esc(sg.name)} ${sg.dir === 'up' ? 'climb' : 'descent'}: <b>${clock(e.secs)}</b>${e.hr_avg != null ? ` at ${Math.round(e.hr_avg)} bpm` : ''}` : ''; }),
       sp && sp.ratio != null ? `${sp.ratio > 1 ? `${Math.round((sp.ratio - 1) * 100)}% longer` : sp.ratio < 1 ? `${Math.round((1 - sp.ratio) * 100)}% shorter` : 'As long as'} than your longest run in the 30 days before (<a href="#stats/${sp.prior_longest_id}">${two(dist(sp.prior_longest_m))} ${esc(st.unit)}</a>)${sp.level ? ` <span class="tag">${esc(SPIKE_WORD[sp.level])}</span>` : ''}` : sp ? 'No runs in the 30 days before this one.' : ''
     ].filter(Boolean) : [];
     const charts = [
