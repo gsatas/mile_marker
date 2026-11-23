@@ -362,8 +362,8 @@
       : '<p>No runs in the last 30 days, so there’s nothing to measure the next one against. Start short and build back up.</p>';
     const spikes = recent.length ? `<p class="small">Over 10% in the last 60 days: ${recent.map(({ r, sp }) =>
       `<a href="#stats/${r.id}">${esc(runDay(r.date, null))}</a> ${pctOver(sp.ratio)} <span class="muted">(${esc(SPIKE_WORD[sp.level])})</span>`).join(' · ')}</p>` : '';
-    return `<section class="chart-card full"><h2>Long-run check</h2>${body}${spikes}
-      <p class="muted small">In a study of 5,200 runners, a run more than 10% longer than their longest in the 30 days before raised the risk of an overuse injury; how much the weekly total changed didn’t (Frandsen et al., BJSM 2025).</p></section>`;
+    return fold('long', 'Long-run check', L ? `Next runs under ${two(dist(L.cap_m))} ${esc(st.unit)}` : 'No runs in 30 days', `${body}${spikes}
+      <p class="muted small">In a study of 5,200 runners, a run more than 10% longer than their longest in the 30 days before raised the risk of an overuse injury; how much the weekly total changed didn’t (Frandsen et al., BJSM 2025).</p>`);
   }
 
   /* Each run's grade-adjusted pace scaled to the reference heart rate: faster is fitter. */
@@ -554,13 +554,15 @@
     }
     const t = st.training, ref = t.ref_hr, nowRow = t.daily[t.daily.length - 1];
     const withRef = range.shown.filter(r => (trOf(r.id) || {}).pace_at_ref_s_per_km != null);
+    const lastRef = [...runs()].sort((a, b) => b.start.localeCompare(a.start)).find(r => (trOf(r.id) || {}).pace_at_ref_s_per_km != null);
+    const latestRef = lastRef ? trOf(lastRef.id).pace_at_ref_s_per_km : null;
     const est = range.shown.filter(r => (trOf(r.id) || {}).trimp_est).length;
     return `${long}
-      <section class="chart-card full"><div class="runs-head"><h2>Pace at ${ref} bpm</h2>${range.select}</div>
+      ${fold('refpace', `Pace at ${ref} bpm`, latestRef ? `Latest ${fmtPace(perUnit(latestRef))}/${esc(st.unit)}` : '', `${range.select}
         <p class="muted">Each run’s pace adjusted for hills, scaled to ${ref} bpm, your typical easy heart rate lately. Faster is higher, and means fitter. From the part after the first 10 minutes; runs need 15 minutes more with heart rate.</p>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
         ${withRef.length ? '<div class="chart" id="stats-refpace"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
-        <p class="muted small">Heat raises heart rate at the same effort, so warm runs read slower. They’re marked, not corrected.</p></section>
+        <p class="muted small">Heat raises heart rate at the same effort, so warm runs read slower. They’re marked, not corrected.</p>`)}
       ${fold('fitness', 'Fitness, fatigue and form', `Fitness ${Math.round(nowRow[2])} · form ${Math.round(nowRow[2] - nowRow[3]) < 0 ? '−' : ''}${Math.abs(Math.round(nowRow[2] - nowRow[3]))}`, `${range.select}
         <section class="stats run-facts">
           <div class="stat"><span class="label">Fitness</span><strong>${Math.round(nowRow[2])}</strong><span class="muted small">42-day load</span></div>
@@ -645,8 +647,6 @@
     const wk = weekly(list, t, st.index.since), wkMax = Math.max(...wk.map(r => r.value));
     root.innerHTML = `${head()}
       <section class="stats">${periods(list, t, st.index.since).map(tile).join('')}</section>
-      ${achSummary()}
-      ${shoesSummary()}
       <div class="charts">
         <section class="chart-card full"><h2>Weekly distance</h2>
           <p class="muted">${wkMax > 0 ? `Biggest week: ${one(wkMax)} ${esc(st.unit)}.` : 'No runs in these weeks.'} Shaded: this week.</p>
@@ -655,10 +655,11 @@
           <p class="muted">Minutes per ${esc(st.unit)}, from moving time. Faster is higher.</p>
           <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
           <div class="chart" id="stats-pace"></div></section>
-        ${trainingSection(range)}
       </div>
-      <section class="runs-section"><div class="runs-head"><h2>Runs</h2><span class="muted small">${plural(all.n, 'run')} · ${one(dist(all.m))} ${esc(st.unit)} · ${esc(hours(all.s))}${esc(range.label)}</span>${range.select}</div>
-        ${table(range.shown)}</section>`;
+      ${fold('runs', 'Runs', `${plural(all.n, 'run')} · ${one(dist(all.m))} ${esc(st.unit)} · ${esc(hours(all.s))}${esc(range.label)}`, `${range.select}${table(range.shown)}`)}
+      ${achSummary()}
+      ${shoesSummary()}
+      <div class="charts">${trainingSection(range)}</div>`;
     drawWeekly(document.getElementById('stats-weekly'), wk);
     if (range.shown.some(r => paceOf(r.duration_s, r.distance_m) != null)) drawPace(document.getElementById('stats-pace'), range.shown);
     const refHost = document.getElementById('stats-refpace'), fitHost = document.getElementById('stats-fitness');
