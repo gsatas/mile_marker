@@ -2240,7 +2240,7 @@ async function stravaDisconnect() {
 async function stravaReturn() {
   const q = new URLSearchParams(location.search);
   if (q.get('strava') !== '1') return;
-  history.replaceState(null, '', `${location.pathname}#settings`);
+  history.replaceState(history.state, '', `${location.pathname}#settings`);
   if (q.get('error') || !q.get('code')) { smooth.sError = q.get('error') === 'access_denied' ? 'Strava wasn’t connected: the request was declined.' : 'Strava didn’t finish connecting. Try again.'; return; }
   try {
     const s = await smoothFetch('strava/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2316,7 +2316,7 @@ function route() {
   const sub = rest.join('/');
   /* Old links: Today and Calendar are now one Training page. */
   const toCalendar = v === 'calendar';
-  if (v === 'today' || v === 'calendar') { v = 'training'; history.replaceState(null, '', '#training'); }
+  if (v === 'today' || v === 'calendar') { v = 'training'; history.replaceState(history.state, '', '#training'); }
   if (!VIEWS.includes(v)) v = 'training';
   state.view = v;
   closeMenu();

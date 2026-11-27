@@ -16,6 +16,52 @@
     training: null, trError: '', trLoading: false, open: readOpen()
   };
 
+  /* Where you came from: the pages visited this tab, so a run's or an achievement's back link
+     returns there (the installed app has no back button). Each history entry is stamped with its
+     place in the trail, so going back (or forward) is told apart from following a link to the page
+     you were just on. Kept in sessionStorage so a reload doesn't forget it. Registered before the
+     page's own hashchange listener, so it's current when the page renders. */
+  const TRAIL_KEY = 'mile-marker-trail';
+  const here = () => location.hash || '#training';
+  let trail = [], trailAt = 0;
+  try { trail = JSON.parse(sessionStorage.getItem(TRAIL_KEY) || '[]'); } catch (e) { trail = []; }
+  function stamp(i) { history.replaceState({ ...(history.state || {}), mmTrail: i }, ''); }
+  function known() { const i = history.state && history.state.mmTrail; return Number.isInteger(i) && i < trail.length ? i : null; }
+  function save() { try { sessionStorage.setItem(TRAIL_KEY, JSON.stringify(trail)); } catch (e) { /* convenience only */ } }
+  /* On load: pick up where this entry was, or start a fresh trail. */
+  if (known() !== null) { trailAt = known(); trail[trailAt] = here(); } else { trail = [here()]; trailAt = 0; stamp(0); save(); }
+  window.addEventListener('hashchange', () => {
+    if (known() !== null) { trailAt = known(); trail[trailAt] = here(); return; }     /* back or forward to an entry we've seen */
+    trailAt += 1; trail.length = trailAt; trail[trailAt] = here(); stamp(trailAt); save();
+  });
+  function placeName(h) {
+    const sub = h.replace(/^#stats\/?/, '');
+    if (!h.startsWith('#stats')) return { '#training': 'Training', '#progress': 'Progress', '#smooth': 'Smooth', '#settings': 'Settings' }[h] || 'Back';
+    if (!sub) return 'All runs';
+    if (sub === 'achievements') return 'Achievements';
+    if (sub === 'shoes') return 'Shoes';
+    const achM = /^achievements\/([\w-]{1,64})$/.exec(sub);
+    if (achM) { const a = st.ach && achList().find(x => x.id === achM[1]); return a ? a.name : 'Achievement'; }
+    if (/^\d{1,12}$/.test(sub)) {
+      const id = Number(sub), r = runs().find(x => x.id === id) || ((st.index && st.index.runs) || []).find(x => x.id === id);
+      return r ? `${runDay(r.date)} run` : 'Run';
+    }
+    return 'Back';
+  }
+  /* Back to the previous page if there is one, otherwise to fallback. */
+  function backLink(fallback, fallbackLabel) {
+    const prev = trailAt > 0 ? trail[trailAt - 1] : null;
+    if (!prev) return `<a class="back" href="${fallback}">← ${esc(fallbackLabel)}</a>`;
+    return `<a class="back" href="${esc(prev)}" data-back>← ${esc(prev === fallback ? fallbackLabel : placeName(prev))}</a>`;
+  }
+  /* history.back() rather than following the link, so history doesn't grow with every back. */
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[data-back]');
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    history.back();
+  });
+
   /* ---------- Helpers (own copies, so this file stands alone) ---------- */
   /* Folded cards: which are open, per device. */
   function readOpen() { try { return new Set(JSON.parse(localStorage.getItem('mile-marker-stats-open') || '[]')); } catch (e) { return new Set(); } }
@@ -897,7 +943,7 @@
     return '';
   }
   function renderAch(root, id) {
-    const back = '<a class="back" href="#stats/achievements">← Achievements</a>';
+    const back = backLink('#stats/achievements', 'Achievements');
     if (!st.ach) { root.innerHTML = `${back}${st.achError ? `<p class="notice" role="alert">${esc(st.achError)}</p>` : '<p class="muted">Loading…</p>'}`; return; }
     const list = achList(), a = list.find(x => x.id === id);
     if (!a) { root.innerHTML = `${back}<p class="muted">There's no achievement called “${esc(id)}”.</p>`; return; }
@@ -1262,7 +1308,7 @@
   function renderRun(root, id) {
     const row = runs().find(r => r.id === id) || ((st.index && st.index.runs) || []).find(r => r.id === id);
     const entry = details.get(id);
-    const back = '<a class="back" href="#stats">← All runs</a>';
+    const back = backLink('#stats', 'All runs');
     if (!entry || entry.loading) { root.innerHTML = `${back}<p class="muted">Loading the run…</p>`; return; }
     if (entry.error) { root.innerHTML = `${back}<p class="notice" role="alert">${esc(entry.error)}</p>`; return; }
     const a = entry.activity, s = seriesOf(a), sum = row || null;
