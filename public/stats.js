@@ -766,7 +766,8 @@
   }
   function progressText(a) {
     if (a.next == null || !a.unit) return '';
-    if (a.lower) return a.value == null ? `Needs under ${clock(a.next)}` : `Best ${clock(a.value)} · needs under ${clock(a.next)}`;
+    /* Times: the name and description already give the target, so say how far off you are. */
+    if (a.lower) return a.value == null ? 'No time yet' : `Best ${clock(a.value)} · ${(g => (g < 60 ? `${g} sec` : clock(g)))(Math.ceil(a.value - a.next))} to go`;
     return `${amount(shownOf(a) || 0, a.unit)} of ${amount(a.next, a.unit)}`;
   }
   const bestText = a => (bestOf(a) == null || a.next == null || !a.unit ? '' : `Best: ${amount(bestOf(a), a.unit)} of ${amount(a.next, a.unit)}`);
