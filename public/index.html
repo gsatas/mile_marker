@@ -242,12 +242,8 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width:
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 14px 20px; }
 .stat { display: grid; gap: 2px; align-content: start; }
 .stat strong { font: 800 clamp(40px, 8vw, 56px)/1 var(--display); }
-.stat.hero strong { color: var(--accent); }
-@media (max-width: 559px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat.hero { grid-column: 1 / -1; } }
-.parts { display: flex; gap: 2px; height: 12px; margin-top: 12px; border-radius: 4px; overflow: hidden; }
-.parts i { display: block; min-width: 2px; }
-.parts .p-done { background: var(--good); } .parts .p-skipped { background: var(--muted); } .parts .p-missed { background: var(--warn); } .parts .p-upcoming { background: var(--sunk); }
-.parts-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.stat-unit { font-size: .4em; font-weight: 700; color: var(--muted); }
+@media (max-width: 559px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .charts { display: grid; gap: 28px 32px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 900px) { .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .chart-card.full { grid-column: 1 / -1; } }
 .chart-card { display: grid; gap: 6px; min-width: 0; align-content: start; }
@@ -1200,15 +1196,14 @@ function weeklySeries(plan, today) {
 }
 function summarize(plan, today) {
   const scheduled = list(plan).filter(w => w.type !== 'rest' && w.plan_week != null && !w.excluded);
-  const count = st => scheduled.filter(w => statusOf(w, today) === st).length;
-  const whys = {};
-  scheduled.filter(w => statusOf(w, today) === 'skipped').forEach(w => { const ks = skipReasons(w); (ks.length ? ks : ['']).forEach(k => { whys[k] = (whys[k] || 0) + 1; }); });
-  const done = count('done'), skipped = count('skipped'), missed = count('missed'), upcoming = count('planned');
-  const settled = done + skipped + missed;
+  const upcomingRuns = scheduled.filter(w => statusOf(w, today) === 'planned');
   const all = list(plan);
   const dueNow = w => w.scheduled_date < today || (w.scheduled_date === today && w.status !== 'planned');
   return {
-    done, skipped, missed, upcoming, whys, rate: settled ? done / settled : null,
+    /* Just what's done and what's ahead: no completion rate or skipped count, so the page
+       never nudges you into a run you should skip. */
+    done: scheduled.filter(w => statusOf(w, today) === 'done').length,
+    upcoming: upcomingRuns.length, upcomingDist: upcomingRuns.reduce((s, w) => s + plannedDist(w), 0),
     actualTotal: all.reduce((s, w) => s + actualDist(w), 0),
     plannedDue: all.filter(dueNow).reduce((s, w) => s + plannedDist(w), 0),
     plannedTotal: all.reduce((s, w) => s + plannedDist(w), 0)
@@ -1321,22 +1316,15 @@ function renderProgress() {
   const longText = `${longDone.length ? `Longest so far: ${num(Math.max(...longDone))} ${unit}.` : 'No long runs logged yet.'}${longPlan.length ? ` The plan peaks at ${num(Math.max(...longPlan))} ${unit}.` : ''}`;
   const thisWeek = rows.find(r => r.current);
   const weekText = thisWeek ? `This week: ${num(thisWeek.actual)} of ${num(thisWeek.planned)} ${unit}.` : `${num(s.actualTotal)} of ${num(s.plannedTotal)} ${unit} in total.`;
-  const skipWhy = Object.keys(s.whys).some(Boolean) && [...SKIP_REASONS, ['', 'no reason']].filter(([k]) => s.whys[k]).map(([k, l]) => `${s.whys[k]} ${l.toLowerCase()}`).join(' · ');
-  const totalForParts = s.done + s.skipped + s.missed + s.upcoming || 1;
-  const part = (cls, v) => (v ? `<i class="${cls}" style="flex:${v / totalForParts * 100} 1 0"></i>` : '');
   el.innerHTML = `
     <div class="progress-head"><h1>Progress</h1>
       ${state.plans.length > 1 ? `<label class="field" style="grid-auto-flow:column;align-items:center;gap:8px"><span class="small">Plan</span><select id="progress-plan">${sorted.map(p => `<option value="${esc(p.id)}" ${p.id === plan.id ? 'selected' : ''}>${esc(p.name)}${p.status === 'active' ? '' : ' (archived)'}</option>`).join('')}</select></label>` : `<p class="muted">${esc(plan.name)}</p>`}
     </div>
     <section>
       <div class="stats">
-        <div class="stat hero"><span class="label">Completion</span><strong>${s.rate == null ? '–' : `${Math.round(s.rate * 100)}%`}</strong><span class="muted small">of workouts so far</span></div>
-        <div class="stat"><span class="label">✓ Done</span><strong>${s.done}</strong></div>
-        <div class="stat"><span class="label">– Skipped</span><strong>${s.skipped}</strong>${skipWhy ? `<span class="muted small">${esc(skipWhy)}</span>` : ''}</div>
-        <div class="stat"><span class="label">! Not logged</span><strong>${s.missed}</strong></div>
-        <div class="stat"><span class="label">Upcoming</span><strong>${s.upcoming}</strong></div>
+        <div class="stat"><span class="label">✓ Done</span><strong>${num(s.actualTotal)} <span class="stat-unit">${esc(unit)}</span></strong><span class="muted small">${s.done} ${s.done === 1 ? 'run' : 'runs'}</span></div>
+        <div class="stat"><span class="label">Upcoming</span><strong>${num(s.upcomingDist)} <span class="stat-unit">${esc(unit)}</span></strong><span class="muted small">${s.upcoming} ${s.upcoming === 1 ? 'run' : 'runs'}</span></div>
       </div>
-      <div class="parts" role="img" aria-label="${s.done} done, ${s.skipped} skipped, ${s.missed} not logged, ${s.upcoming} upcoming">${part('p-done', s.done)}${part('p-skipped', s.skipped)}${part('p-missed', s.missed)}${part('p-upcoming', s.upcoming)}</div>
     </section>
     <div class="charts">
       <section class="chart-card full"><h2>Weekly distance</h2><p class="muted">${esc(weekText)}</p>
