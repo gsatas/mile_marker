@@ -749,9 +749,16 @@
     if (unit === 'ft') return `${Math.round(v).toLocaleString('en-US')} ft`;
     return `${Number.isInteger(v) ? v.toLocaleString('en-US') : one(v)} ${unitWord(v, unit)}`.trim();
   }
+  /* Where you are now, for achievements whose value is a best (most miles in a week, longest
+     streak): this week's miles, the streak still alive. 0 once its last day has passed. */
+  const nowOf = a => (a.current == null ? null : a.current_until && a.current_until >= today() ? a.current : 0);
+  const shownOf = a => nowOf(a) ?? a.value;
+  /* The best, when it's ahead of where you are now. */
+  const bestOf = a => (nowOf(a) != null && a.value > nowOf(a) ? a.value : null);
   /* How close you are to the next level, 0 to 1, or null when there's nothing to measure. */
-  function ratio(a) {
-    if (a.next == null || a.value == null || !a.unit) return null;
+  function ratio(a, v = shownOf(a)) {
+    if (a.next == null || v == null || !a.unit) return null;
+    a = { ...a, value: v };
     /* Times: each 1% you'd need to speed up costs 4% of the bar, so 6% slower than the
        target fills about three-quarters of it and 25% slower shows nothing. */
     if (a.lower) return a.value > 0 ? Math.max(0, Math.min(1, 1 - (a.value / a.next - 1) * 4)) : null;
@@ -760,8 +767,9 @@
   function progressText(a) {
     if (a.next == null || !a.unit) return '';
     if (a.lower) return a.value == null ? `Needs under ${clock(a.next)}` : `Best ${clock(a.value)} · needs under ${clock(a.next)}`;
-    return `${amount(a.value || 0, a.unit)} of ${amount(a.next, a.unit)}`;
+    return `${amount(shownOf(a) || 0, a.unit)} of ${amount(a.next, a.unit)}`;
   }
+  const bestText = a => (bestOf(a) == null || a.next == null || !a.unit ? '' : `Best: ${amount(bestOf(a), a.unit)} of ${amount(a.next, a.unit)}`);
   /* Series (one achievement implies the smaller ones): keep the highest earned and the next to go.
      Returns the achievements to show and, for each shown one in a series, its step. */
   function seriesOrder(members) {
@@ -795,9 +803,10 @@
     } else if (got) {
       status = `<span class="small earned-on">Earned ${when}</span>`;
     }
-    const r = ratio(a), prog = progressText(a);
+    const r = ratio(a), prog = progressText(a), best = bestText(a);
+    const bestBar = best ? `<i class="best" style="width:${Math.round(ratio(a, bestOf(a)) * 100)}%"></i>` : '';
     const needs = a.needs ? `<span class="muted small">${/Settings/.test(a.needs) ? `${esc(a.needs.replace(/ in Settings\.$/, ''))} in <a href="#settings">Settings</a>.` : esc(a.needs)}</span>` : '';
-    const bar = needs || (a.next != null && r != null && prog ? `<div class="track" role="img" aria-label="${esc(prog)}"><i style="width:${Math.round(r * 100)}%"></i></div><span class="muted small">${esc(prog)}</span>` : '');
+    const bar = needs || (a.next != null && r != null && prog ? `<div class="track" role="img" aria-label="${esc(prog)}${best ? `. ${esc(best)}` : ''}">${bestBar}<i style="width:${Math.round(r * 100)}%"></i></div><span class="muted small">${esc(prog)}${best ? `<br>${esc(best)}` : ''}</span>` : '');
     const st8 = steps && steps.get(a);
     const where = st8 && st8.n > 1 ? `<span class="muted small ach-step">Step ${st8.k} of ${st8.n}</span>` : '';
     return `<article class="ach ${got ? 'got' : ''}"><h3><a class="ach-open" href="#stats/achievements/${esc(a.id)}">${esc(a.name)}</a></h3><p class="small">${esc(a.description)}</p>${status}${bar}${where}</article>`;

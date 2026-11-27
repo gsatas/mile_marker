@@ -109,8 +109,10 @@ main { padding-block: 24px 48px; }
 .side section + section { border-top: 1px solid var(--line); padding-top: 18px; }
 .miles { font: 800 38px/1 var(--display); }
 .miles small { font: 500 16px var(--body); color: var(--muted); }
-.track { height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
-.track > i { display: block; height: 100%; background: var(--accent); }
+.track { position: relative; height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
+.track > i { position: relative; display: block; height: 100%; background: var(--accent); }
+/* An achievement's best, behind where you are now */
+.track > i.best { position: absolute; left: 0; top: 0; opacity: .35; }
 .row-btn { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; width: 100%; padding: 8px 0; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; cursor: pointer; }
 .row-btn:last-child { border-bottom: 0; }
 .row-btn strong { font-weight: 600; }
