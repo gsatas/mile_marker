@@ -35,10 +35,14 @@
     trailAt += 1; trail.length = trailAt; trail[trailAt] = here(); stamp(trailAt); save();
   });
   function placeName(h) {
-    const sub = h.replace(/^#stats\/?/, '');
-    if (!h.startsWith('#stats')) return { '#training': 'Training', '#progress': 'Progress', '#smooth': 'Smooth', '#settings': 'Settings' }[h] || 'Back';
-    if (!sub) return 'All runs';
-    if (sub === 'achievements') return 'Achievements';
+    /* #achievements/<id> and #runs/<id> (and the old #stats/... forms) */
+    h = h.replace(/^#stats\/(achievements|\d)/, (_, x) => (x === 'achievements' ? '#achievements' : `#runs/${x}`));
+    if (h === '#achievements') return 'Achievements';
+    if (h === '#runs') return 'All runs';
+    const sub = h.startsWith('#achievements/') ? h.slice(1) : h.startsWith('#runs/') ? h.slice(6) : h.replace(/^#stats\/?/, '');
+    if (!h.startsWith('#stats') && !h.startsWith('#achievements/') && !h.startsWith('#runs/'))
+      return { '#training': 'Training', '#progress': 'Progress', '#smooth': 'Smooth', '#settings': 'Settings' }[h] || 'Back';
+    if (!sub) return 'Stats';
     if (sub === 'shoes') return 'Shoes';
     const achM = /^achievements\/([\w-]{1,64})$/.exec(sub);
     if (achM) { const a = st.ach && achList().find(x => x.id === achM[1]); return a ? a.name : 'Achievement'; }
@@ -194,11 +198,11 @@
       document.body.appendChild(d);
     }
     const items = list.slice(0, 8).map(a => `<li class="ach got"><h3>${esc(a.name)}</h3><p class="small">${esc(a.description)}</p>
-      <span class="small">${a.levels > 1 ? `Level ${a.level} of ${a.levels} · ` : ''}<a href="#stats/${a.run}">${esc(runDay(a.date))}</a></span></li>`).join('');
+      <span class="small">${a.levels > 1 ? `Level ${a.level} of ${a.levels} · ` : ''}<a href="#runs/${a.run}">${esc(runDay(a.date))}</a></span></li>`).join('');
     const more = list.length > 8 ? `<p class="muted small">And ${plural(list.length - 8, 'more')}.</p>` : '';
     d.innerHTML = `<div class="sheet ach-pop"><h2 id="ach-pop-title">${list.length === 1 ? 'Achievement earned' : `${list.length} achievements earned`}</h2>
       <ul>${items}</ul>${more}
-      <div class="sheet-actions"><a class="btn" href="#stats/achievements">See all achievements</a><button class="btn primary" type="button" data-close>Nice</button></div></div>`;
+      <div class="sheet-actions"><a class="btn" href="#achievements">See all achievements</a><button class="btn primary" type="button" data-close>Nice</button></div></div>`;
     if (!d.open) d.showModal();
     d.querySelector('[data-close]').focus();
   }
@@ -347,13 +351,13 @@
       const dot = p.r.is_race
         ? `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="5" fill="var(--bg)" stroke="var(--c-race)" stroke-width="2.5"/>`
         : `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="4.5" fill="var(--c-run)" stroke="var(--bg)" stroke-width="2"/>`;
-      svg += `<a href="#stats/${p.r.id}" data-i="${i}" aria-label="${esc(label)}">${dot}</a>`;
+      svg += `<a href="#runs/${p.r.id}" data-i="${i}" aria-label="${esc(label)}">${dot}</a>`;
     });
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
     attachTip(host, width, pts.map(p => ({ x: X(p.r.date), p })), ({ p }) =>
       `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${two(dist(p.r.distance_m))} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}${notablesOf(p.r.id).length ? `<br>${notableText(notablesOf(p.r.id)[0], p.r.date)}` : ''}`,
-      ({ p }) => { location.hash = `stats/${p.r.id}`; });
+      ({ p }) => { location.hash = `runs/${p.r.id}`; });
   }
   /* Date ticks along the bottom: years over long spans, months over a season, otherwise days.
      Never closer than ~60px. day0/day1 are UTC ms. */
@@ -413,12 +417,12 @@
       .map(r => ({ r, sp: (trOf(r.id) || {}).spike })).filter(o => o.sp && o.sp.level)
       .sort((a, b) => b.r.start.localeCompare(a.r.start)).slice(0, 4);
     const body = L
-      ? `<p>Longest run in the last 30 days: <b>${two(dist(L.longest_m))} ${esc(st.unit)}</b>, <a href="#stats/${L.id}">${esc(runDay(L.date))}</a>.
+      ? `<p>Longest run in the last 30 days: <b>${two(dist(L.longest_m))} ${esc(st.unit)}</b>, <a href="#runs/${L.id}">${esc(runDay(L.date))}</a>.
           Keep your next runs under <b>${two(dist(L.cap_m))} ${esc(st.unit)}</b>, 10% more.</p>
         <p class="muted small">On ${esc(fmtDate(L.until, { month: 'short', day: 'numeric' }))} that run leaves the 30 days, and the ceiling follows the longest run still in them.</p>`
       : '<p>No runs in the last 30 days, so there’s nothing to measure the next one against. Start short and build back up.</p>';
     const spikes = recent.length ? `<p class="small">Over 10% in the last 60 days: ${recent.map(({ r, sp }) =>
-      `<a href="#stats/${r.id}">${esc(runDay(r.date, null))}</a> ${pctOver(sp.ratio)} <span class="muted">(${esc(SPIKE_WORD[sp.level])})</span>`).join(' · ')}</p>` : '';
+      `<a href="#runs/${r.id}">${esc(runDay(r.date, null))}</a> ${pctOver(sp.ratio)} <span class="muted">(${esc(SPIKE_WORD[sp.level])})</span>`).join(' · ')}</p>` : '';
     return fold('long', 'Long-run check', L ? `Next runs under ${two(dist(L.cap_m))} ${esc(st.unit)}` : 'No runs in 30 days', `${body}${spikes}
       <p class="muted small">In a study of 5,200 runners, a run more than 10% longer than their longest in the 30 days before raised the risk of an overuse injury; how much the weekly total changed didn’t (Frandsen et al., BJSM 2025).</p>`);
   }
@@ -451,7 +455,7 @@
       const dot = p.r.is_race
         ? `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="5" fill="var(--bg)" stroke="${p.x.warm ? c : 'var(--c-race)'}" stroke-width="2.5"/>`
         : `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="4.5" fill="${c}" stroke="var(--bg)" stroke-width="2"/>`;
-      svg += `<a href="#stats/${p.r.id}" data-i="${i}" aria-label="${esc(`${runDay(p.r.date)}: ${fmtPace(p.pace)} per ${st.unit} at ${ref} bpm. Open this run`)}">${dot}</a>`;
+      svg += `<a href="#runs/${p.r.id}" data-i="${i}" aria-label="${esc(`${runDay(p.r.date)}: ${fmtPace(p.pace)} per ${st.unit} at ${ref} bpm. Open this run`)}">${dot}</a>`;
     });
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
@@ -459,7 +463,7 @@
       const wx = [p.x.temp_f != null ? fmtTemp((p.x.temp_f - 32) * 5 / 9) : '', p.x.dew_f != null ? `dew point ${fmtTemp((p.x.dew_f - 32) * 5 / 9)}` : ''].filter(Boolean).join(', ');
       return `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${fmtPace(p.pace)}/${esc(st.unit)} at ${ref} bpm<br>
         Ran ${fmtPace(perUnit(p.x.gap_s_per_km))}/${esc(st.unit)} adjusted for hills, at ${Math.round(p.x.steady_hr)} bpm after warming up${wx ? `<br>${esc(wx)}${p.x.warm ? ' · warm' : ''}` : ''}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}`;
-    }, ({ p }) => { location.hash = `stats/${p.r.id}`; });
+    }, ({ p }) => { location.hash = `runs/${p.r.id}`; });
   }
 
   /* The days a range covers, for the fitness chart. */
@@ -567,13 +571,13 @@
     const segTable = k => {
       const list = efforts[k].sort((a, b) => b.r.start.localeCompare(a.r.start)), best = list.reduce((b, o) => (!b || o.e.secs < b.e.secs ? o : b), null);
       const s = segs[k], unitLen = s.ref_m;
-      const rowsHtml = list.slice(0, 8).map(o => `<tr class="${o === best && list.length > 1 ? 'best' : ''}"><td class="nw"><a href="#stats/${o.r.id}">${esc(runDay(o.r.date))}</a></td><td class="n">${clock(o.e.secs)}</td><td class="n">${fmtPace(o.e.secs / dist(unitLen))}</td><td class="n">${hr(o.e.hr_avg)}</td><td class="n">${hr(o.e.hr_top)}</td></tr>`).join('');
+      const rowsHtml = list.slice(0, 8).map(o => `<tr class="${o === best && list.length > 1 ? 'best' : ''}"><td class="nw"><a href="#runs/${o.r.id}">${esc(runDay(o.r.date))}</a></td><td class="n">${clock(o.e.secs)}</td><td class="n">${fmtPace(o.e.secs / dist(unitLen))}</td><td class="n">${hr(o.e.hr_avg)}</td><td class="n">${hr(o.e.hr_top)}</td></tr>`).join('');
       return `<h3 class="small-h">${esc(s.name)} ${s.dir === 'up' ? 'climb' : 'descent'} <span class="muted small">${two(dist(s.ref_m))} ${esc(st.unit)}, ${s.dir === 'up' ? '+' : '−'}${fmtElev(Math.abs(s.climb_m))} ${st.unit === 'km' ? 'm' : 'ft'}${s.dir === 'up' ? ', counterclockwise' : ', clockwise'}</span></h3>
         <div class="scroll"><table><thead><tr><th>Date</th><th class="n">Time</th><th class="n">Pace</th><th class="n">Avg HR</th><th class="n">HR at end</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
     };
     const ref = t.ref_hr;
     const loopTable = loops.length ? `<h3 class="small-h">Full loops</h3><div class="scroll"><table><thead><tr><th>Date</th><th class="n wide">Distance</th><th class="n">Time</th><th class="n">GAP</th><th class="n">Avg HR</th>${ref ? `<th class="n">At ${ref} bpm</th>` : ''}</tr></thead><tbody>${loops.slice(0, 8).map(({ r, x }) =>
-      `<tr><td class="nw"><a href="#stats/${r.id}">${esc(runDay(r.date))}</a></td><td class="n wide">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td><td class="n">${fmtPace(perUnit(x.gap_s_per_km))}</td><td class="n">${hr(x.hr_avg)}</td>${ref ? `<td class="n">${fmtPace(perUnit(x.pace_at_ref_s_per_km))}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+      `<tr><td class="nw"><a href="#runs/${r.id}">${esc(runDay(r.date))}</a></td><td class="n wide">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td><td class="n">${fmtPace(perUnit(x.gap_s_per_km))}</td><td class="n">${hr(x.hr_avg)}</td>${ref ? `<td class="n">${fmtPace(perUnit(x.pace_at_ref_s_per_km))}</td>` : ''}</tr>`).join('')}</tbody></table></div>
       <p class="muted small">The whole run, including getting to and from the loop.</p>` : '';
     const hh = efforts.harlem_hill, hhBest = hh && Math.min(...hh.map(o => o.e.secs));
     return fold('bench', 'Central Park benchmarks', hh ? `Harlem Hill best ${clock(hhBest)}` : '', `
@@ -587,13 +591,13 @@
     if (!t.races || !t.races.length) return '';
     const raceRow = runs().find(r => p && r.id === p.from);
     const floor = p && p.effort === 'below';
-    const head = p ? `<p>From <a href="#stats/${p.from}">${esc(raceRow && raceRow.notes ? raceRow.notes.split('\n')[0] : raceRow && raceRow.city ? `the ${raceRow.city} race` : 'your race')}, ${esc(runDay(p.date))}</a> (VDOT ${one(p.vdot)})${floor ? ', run below race effort, so these are a floor: you’re probably faster' : ''}:</p>
+    const head = p ? `<p>From <a href="#runs/${p.from}">${esc(raceRow && raceRow.notes ? raceRow.notes.split('\n')[0] : raceRow && raceRow.city ? `the ${raceRow.city} race` : 'your race')}, ${esc(runDay(p.date))}</a> (VDOT ${one(p.vdot)})${floor ? ', run below race effort, so these are a floor: you’re probably faster' : ''}:</p>
       <section class="stats run-facts">${p.times.map(x => `<div class="stat"><span class="label">${esc(x.name)}</span><strong>${floor ? '<small>≤ </small>' : ''}${clock(x.secs)}</strong><span class="muted small">${fmtPace(paceOf(x.secs, x.distance_m))}/${esc(st.unit)}</span></div>`).join('')}</section>`
       : '<p class="muted">No races in the last 120 days to predict from.</p>';
     const effortWord = { race: 'Race effort', below: 'Below race effort', unknown: '–' };
     const races = [...t.races].sort((a, b) => b.date.localeCompare(a.date));
     const table = `<details><summary class="small">All races (${races.length})</summary><div class="scroll"><table><thead><tr><th>Date</th><th class="n">Distance</th><th class="n">Time</th><th class="n">VDOT</th><th>Effort</th></tr></thead><tbody>${races.map(x =>
-      `<tr><td class="nw"><a href="#stats/${x.id}">${esc(runDay(x.date))}</a></td><td class="n">${two(dist(x.distance_m))}</td><td class="n">${clock(x.secs)}</td><td class="n">${one(x.vdot)}</td><td class="small">${esc(effortWord[x.effort])}${x.hr_share ? ` <span class="muted">(${Math.round(x.hr_share * 100)}% of max HR)</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
+      `<tr><td class="nw"><a href="#runs/${x.id}">${esc(runDay(x.date))}</a></td><td class="n">${two(dist(x.distance_m))}</td><td class="n">${clock(x.secs)}</td><td class="n">${one(x.vdot)}</td><td class="small">${esc(effortWord[x.effort])}${x.hr_share ? ` <span class="muted">(${Math.round(x.hr_share * 100)}% of max HR)</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
     const five = p && p.times.find(x => x.key === '5k');
     return fold('predict', 'Race predictor', five ? `5K ${p.effort === 'below' ? '≤ ' : ''}${clock(five.secs)}` : '', `${head}
       <p class="muted small">Daniels’ VDOT: the time you could run at other distances with the same fitness, from your best race in the last 120 days. It assumes an all-out race and training for the distance, so it’s optimistic for distances you haven’t built up to; the half most of all, until your long runs are longer. A race averaging under 85% of max heart rate counts as below race effort.</p>
@@ -644,9 +648,9 @@
     return `<div class="sync-line"><span class="muted small" aria-live="polite">${status}</span>
       <button class="btn" type="button" data-stats="sync" ${busy ? 'disabled' : ''}>${busy ? 'Syncing…' : 'Sync now'}</button></div>${err}`;
   }
-  function head() {
+  function head(title = 'Stats') {
     const seg = ['mi', 'km'].map(u => `<label><input type="radio" name="stats-unit" value="${u}" ${st.unit === u ? 'checked' : ''}><span>${u}</span></label>`).join('');
-    return `<div class="runstats-head"><h1>Stats</h1><div class="runstats-tools"><div class="seg unit-seg" role="radiogroup" aria-label="Units">${seg}</div>${syncLine()}</div></div>`;
+    return `<div class="runstats-head"><h1>${esc(title)}</h1><div class="runstats-tools"><div class="seg unit-seg" role="radiogroup" aria-label="Units">${seg}</div>${syncLine()}</div></div>`;
   }
   function tile(p) {
     const d = dist(p.cur.m), diff = p.prev ? d - dist(p.prev.m) : 0;
@@ -676,16 +680,30 @@
     const rows = sorted.map(r => {
       const tags = `${r.is_race ? '<span class="tag">Race</span>' : ''}${r.smoothed ? '<span class="tag">Smoothed</span>' : ''}${r.is_treadmill ? '<span class="tag">Treadmill</span>' : ''}`;
       const date = esc(runDay(r.date));
-      const link = `<a href="#stats/${r.id}">${date}</a>`;
+      const link = `<a href="#runs/${r.id}">${date}</a>`;
       return `<tr><td class="nw date">${link}${tags ? `<span class="tags">${tags}</span>` : ''}</td><td class="n">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td>
         <td class="n">${fmtPace(paceOf(r.duration_s, r.distance_m))}</td><td class="n wide">${fmtElev(r.elevation_gain_m)}</td><td class="n wide">${fmtTemp(tempOf(r))}</td></tr>`;
     }).join('');
     return `<div class="scroll run-table" tabindex="0" aria-label="Your runs"><table><thead><tr>${COLS.map(th).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
+  /* The Runs tab: every run, in the table the Stats page folds away. */
+  function renderRuns(root) {
+    if (!st.index) {
+      root.innerHTML = st.loadError ? `${head('Runs')}<p class="notice" role="alert">${esc(st.loadError)}</p>` : '<p class="muted">Loading your runs…</p>';
+      return;
+    }
+    const list = runs();
+    if (!list.length) { root.innerHTML = `${head('Runs')}<p class="muted">No runs copied yet. Sync copies your Smashrun runs to this server.</p>`; return; }
+    const range = inRange(list), all = totals(range.shown, '0000-01-01', '9999-12-31');
+    root.innerHTML = `${head('Runs')}
+      <section class="runs-page"><div class="runs-head"><p class="muted">${plural(all.n, 'run')} · ${one(dist(all.m))} ${esc(st.unit)} · ${esc(hours(all.s))}${esc(range.label)}</p>${range.select}</div>
+      ${table(range.shown)}</section>`;
+  }
   function render() {
     const root = el();
     if (!root || root.hidden) return;
+    if (st.page === 'runs') return renderRuns(root);
     if (st.page === 'achievements') return st.achId ? renderAch(root, st.achId) : renderAchievements(root);
     if (st.page === 'shoes') return renderShoes(root);
     if (st.runId) return renderRun(root, st.runId);
@@ -796,7 +814,7 @@
   }
   function achCard(a, steps) {
     const got = a.earned.length > 0, last = got ? lastEarned(a) : null, levels = a.levels.length;
-    const when = last ? `<a href="#stats/${last.run}">${esc(fmtDate(last.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>` : '';
+    const when = last ? `<a href="#runs/${last.run}">${esc(fmtDate(last.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>` : '';
     let status = '';
     if (levels) {
       status = `<div class="pips" aria-label="Level ${a.earned.length} of ${levels}">${a.levels.map((_, i) => `<i class="${i < a.earned.length ? 'on' : ''}"></i>`).join('')}</div>
@@ -810,14 +828,14 @@
     const bar = needs || (a.next != null && r != null && prog ? `<div class="track" role="img" aria-label="${esc(prog)}${best ? `. ${esc(best)}` : ''}">${bestBar}<i style="width:${Math.round(r * 100)}%"></i></div><span class="muted small">${esc(prog)}${best ? `<br>${esc(best)}` : ''}</span>` : '');
     const st8 = steps && steps.get(a);
     const where = st8 && st8.n > 1 ? `<span class="muted small ach-step">Step ${st8.k} of ${st8.n}</span>` : '';
-    return `<article class="ach ${got ? 'got' : ''}"><h3><a class="ach-open" href="#stats/achievements/${esc(a.id)}">${esc(a.name)}</a></h3><p class="small">${esc(a.description)}</p>${status}${bar}${where}</article>`;
+    return `<article class="ach ${got ? 'got' : ''}"><h3><a class="ach-open" href="#achievements/${esc(a.id)}">${esc(a.name)}</a></h3><p class="small">${esc(a.description)}</p>${status}${bar}${where}</article>`;
   }
   function achSummary() {
     if (st.achError) return `<section class="ach-summary"><h2>Achievements</h2><p class="muted small">${esc(st.achError)}</p></section>`;
     if (!st.ach) return '';
     const list = achList(), got = list.filter(a => a.earned.length);
     const recent = [...got].sort((a, b) => lastEarned(b).date.localeCompare(lastEarned(a).date) || a.name.localeCompare(b.name)).slice(0, 4);
-    return `<section class="ach-summary"><div class="runs-head"><h2>Achievements</h2><span class="muted small">${got.length} of ${list.length} earned</span><a class="go" href="#stats/achievements">See all →</a></div>
+    return `<section class="ach-summary"><div class="runs-head"><h2>Achievements</h2><span class="muted small">${got.length} of ${list.length} earned</span><a class="go" href="#achievements">See all →</a></div>
       ${recent.length ? `<div class="ach-grid">${recent.map(a => achCard(a)).join('')}</div>` : '<p class="muted">None yet. They’ll appear here as you run.</p>'}</section>`;
   }
   /* Bests at each distance from run_smooth: all-time (every run in the copy) and since ACH_SINCE. */
@@ -826,7 +844,7 @@
     const recs = st.ach && st.ach.records;
     if (!recs) return '';
     /* The pace is left off where it would repeat the time (the mile in miles, 1 km in km never shows). */
-    const cell = (x, m) => (x ? `<td class="n"><strong>${clock(x.t)}</strong>${Math.abs(m - unitM()) > 1 ? `<br><span class="muted small">${fmtPace(paceOf(x.t, m))}/${esc(st.unit)}</span>` : ''}<br><a class="small nw" href="#stats/${x.run}">${esc(runDay(x.date, null))}</a></td>` : '<td class="n muted">–</td>');
+    const cell = (x, m) => (x ? `<td class="n"><strong>${clock(x.t)}</strong>${Math.abs(m - unitM()) > 1 ? `<br><span class="muted small">${fmtPace(paceOf(x.t, m))}/${esc(st.unit)}</span>` : ''}<br><a class="small nw" href="#runs/${x.run}">${esc(runDay(x.date, null))}</a></td>` : '<td class="n muted">–</td>');
     const rows = PR_DIST.filter(([k]) => recs.all[k] || recs.since[k]).map(([k, label, m]) => `<tr><th scope="row">${label}</th>${cell(recs.all[k], m)}${cell(recs.since[k], m)}</tr>`);
     if (!rows.length) return '';
     const since = st.ach.since ? fmtDate(st.ach.since, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
@@ -835,7 +853,7 @@
       <div class="scroll records" tabindex="0" aria-label="Your records"><table><thead><tr><th></th><th class="n">All-time</th><th class="n">${since ? `Since ${esc(since)}` : 'Recent'}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
   }
   function renderAchievements(root) {
-    const back = '<a class="back" href="#stats">← Stats</a>';
+    const back = '';
     if (!st.ach) { root.innerHTML = `${back}${st.achError ? `<p class="notice" role="alert">${esc(st.achError)}</p>` : '<p class="muted">Loading achievements…</p>'}`; return; }
     const list = achList(), got = list.filter(a => a.earned.length), f = st.achFilter;
     const { keep, step } = collapse(list);
@@ -872,7 +890,7 @@
     return `<ul class="ach-runs">${ids.map(id => {
       const r = byId.get(id), mark = marks && marks.get(id);
       const what = r ? `<span class="muted small">${two(dist(r.distance_m))} ${esc(st.unit)} · ${fmtPace(paceOf(r.duration_s, r.distance_m))}/${esc(st.unit)}</span>` : '';
-      return `<li><a href="#stats/${id}">${r ? esc(runDay(r.date, null)) : `Run ${id}`}</a>${what}${mark ? `<span class="tag">${esc(mark)}</span>` : ''}</li>`;
+      return `<li><a href="#runs/${id}">${r ? esc(runDay(r.date, null)) : `Run ${id}`}</a>${what}${mark ? `<span class="tag">${esc(mark)}</span>` : ''}</li>`;
     }).join('')}</ul>`;
   }
   function achBehind(a) {
@@ -890,7 +908,7 @@
       return `<section class="ach-block"><h2>${e.runs.length === 1 ? 'The run' : `The ${e.runs.length} runs`}</h2>
         ${e.runs.length > 1 ? `<p class="muted small">The runs it took${a.levels.length ? ` to reach level ${a.earned.length}` : ''}, newest first.</p>` : ''}${achRunRows(ids, marks)}</section>`;
     }
-    return `<section class="ach-block"><h2>The runs</h2><p class="muted">Built from ${plural(e.count, 'run')}, reached on <a href="#stats/${e.run}">${esc(runDay(e.date, null))}</a>.</p></section>`;
+    return `<section class="ach-block"><h2>The runs</h2><p class="muted">Built from ${plural(e.count, 'run')}, reached on <a href="#runs/${e.run}">${esc(runDay(e.date, null))}</a>.</p></section>`;
   }
   /* Record achievements: the bests involved (distance, time, the best it beat, the run). */
   function achDetail(a) {
@@ -912,13 +930,13 @@
       const [, label, m] = dist(r.key);
       const pace = m && Math.abs(m - unitM()) > 1 ? `<br><span class="muted small">${fmtPace(paceOf(r.t, m))}/${esc(st.unit)}</span>` : '';
       const prev = r.prev != null ? `${clock(r.prev)}<br><span class="muted small">${day(r.prev_date)}</span>` : '<span class="muted">–</span>';
-      return `<tr><th scope="row">${esc(label)}</th><td class="n"><strong>${clock(r.t)}</strong>${pace}</td><td class="n">${prev}</td>${extra ? `<td class="n">${esc(extra[1](r))}</td>` : ''}<td class="n"><a class="nw" href="#stats/${r.run}">${day(r.date)}</a></td></tr>`;
+      return `<tr><th scope="row">${esc(label)}</th><td class="n"><strong>${clock(r.t)}</strong>${pace}</td><td class="n">${prev}</td>${extra ? `<td class="n">${esc(extra[1](r))}</td>` : ''}<td class="n"><a class="nw" href="#runs/${r.run}">${day(r.date)}</a></td></tr>`;
     }).join('');
     const table = rows ? `<div class="scroll records" tabindex="0" aria-label="${esc(d.title)}"><table><thead><tr><th></th><th class="n">Time</th><th class="n">Previous best</th>${extra ? `<th class="n">${extra[0]}</th>` : ''}<th class="n">Run</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
     return `<section class="ach-block"><h2>${esc(d.title)}</h2>${note ? `<p class="muted">${note}</p>` : ''}${table}</section>`;
   }
   function achLadder(a, list) {
-    const when = e => `<a href="#stats/${e.run}">${esc(fmtDate(e.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>`;
+    const when = e => `<a href="#runs/${e.run}">${esc(fmtDate(e.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>`;
     const target = (v, u) => (u && u !== 'records' && u !== 'runs' ? (u === 'time' ? `under ${clock(v)}` : amount(v, u)) : u === 'runs' ? amount(v, u) : '');
     let rows = [];
     if (a.series) {
@@ -930,7 +948,7 @@
           if (isNext) { nextShown = true; nextAt = k; }
           if (got) lastGot = k;
           const status = got ? `Earned ${when(lastEarned(m))}` : isNext && progressText(m) ? esc(progressText(m)) : 'To go';
-          return { name: m.id === a.id ? esc(m.name) : `<a href="#stats/achievements/${esc(m.id)}">${esc(m.name)}</a>`,
+          return { name: m.id === a.id ? esc(m.name) : `<a href="#achievements/${esc(m.id)}">${esc(m.name)}</a>`,
                    desc: esc(m.description), status, got, here: m.id === a.id, next: isNext };
         });
         /* Long series: the last few earned and the next few to go, the rest behind "Show all". */
@@ -953,7 +971,7 @@
     return '';
   }
   function renderAch(root, id) {
-    const back = backLink('#stats/achievements', 'Achievements');
+    const back = backLink('#achievements', 'Achievements');
     if (!st.ach) { root.innerHTML = `${back}${st.achError ? `<p class="notice" role="alert">${esc(st.achError)}</p>` : '<p class="muted">Loading…</p>'}`; return; }
     const list = achList(), a = list.find(x => x.id === id);
     if (!a) { root.innerHTML = `${back}<p class="muted">There's no achievement called “${esc(id)}”.</p>`; return; }
@@ -968,7 +986,7 @@
     const hits = [];
     achList().forEach(a => a.earned.forEach((e, i) => { if (e.run === id) hits.push({ a, level: a.levels.length ? i + 1 : null }); }));
     if (!hits.length) return '';
-    return `<section class="ach-block"><h2>Earned on this run</h2><div class="ach-chips">${hits.map(h => `<a class="ach-chip" href="#stats/achievements/${esc(h.a.id)}" title="${esc(h.a.description)}">${esc(h.a.name)}${h.level ? ` <span class="muted">· level ${h.level}</span>` : ''}</a>`).join('')}</div></section>`;
+    return `<section class="ach-block"><h2>Earned on this run</h2><div class="ach-chips">${hits.map(h => `<a class="ach-chip" href="#achievements/${esc(h.a.id)}" title="${esc(h.a.description)}">${esc(h.a.name)}${h.level ? ` <span class="muted">· level ${h.level}</span>` : ''}</a>`).join('')}</div></section>`;
   }
 
   /* ---------- Shoes: stored by Mile Marker (/api/shoes), distances from the run copy ---------- */
@@ -1070,7 +1088,7 @@
       name: g('name'), size: g('size'), inserts: g('inserts'), notes: g('notes'), started: g('started'), limit_m: m('limit'), start_m: m('start') || 0 };
   }
 
-  /* ---------- One run: #stats/<id> ---------- */
+  /* ---------- One run: #runs/<id> ---------- */
   const details = new Map();   // id -> { activity, error }
   async function loadRun(id) {
     if (details.has(id)) return;
@@ -1318,7 +1336,7 @@
   function renderRun(root, id) {
     const row = runs().find(r => r.id === id) || ((st.index && st.index.runs) || []).find(r => r.id === id);
     const entry = details.get(id);
-    const back = backLink('#stats', 'All runs');
+    const back = backLink('#runs', 'All runs');
     if (!entry || entry.loading) { root.innerHTML = `${back}<p class="muted">Loading the run…</p>`; return; }
     if (entry.error) { root.innerHTML = `${back}<p class="notice" role="alert">${esc(entry.error)}</p>`; return; }
     const a = entry.activity, s = seriesOf(a), sum = row || null;
@@ -1351,7 +1369,7 @@
       x.decoupling_pct != null ? `Decoupling: <b>${one(x.decoupling_pct)}%</b> <span class="muted">(how much pace per heartbeat dropped from the first half to the second; under 5% is steady)</span>` : '',
       x.zones_s && st.training.settings.easy_max ? (() => { const z = x.zones_s, tot = z[0] + z[1] + z[2]; return tot ? `Intensity: <b>${Math.round(z[0] / tot * 100)}% easy</b> · ${Math.round(z[1] / tot * 100)}% moderate · ${Math.round(z[2] / tot * 100)}% hard` : ''; })() : '',
       ...(x.segments || []).map(e => { const sg = st.training.segments[e.seg]; return sg ? `${esc(sg.name)} ${sg.dir === 'up' ? 'climb' : 'descent'}: <b>${clock(e.secs)}</b>${e.hr_avg != null ? ` at ${Math.round(e.hr_avg)} bpm` : ''}` : ''; }),
-      sp && sp.ratio != null ? `${sp.ratio > 1 ? `${Math.round((sp.ratio - 1) * 100)}% longer` : sp.ratio < 1 ? `${Math.round((1 - sp.ratio) * 100)}% shorter` : 'As long as'} than your longest run in the 30 days before (<a href="#stats/${sp.prior_longest_id}">${two(dist(sp.prior_longest_m))} ${esc(st.unit)}</a>)${sp.level ? ` <span class="tag">${esc(SPIKE_WORD[sp.level])}</span>` : ''}` : sp ? 'No runs in the 30 days before this one.' : ''
+      sp && sp.ratio != null ? `${sp.ratio > 1 ? `${Math.round((sp.ratio - 1) * 100)}% longer` : sp.ratio < 1 ? `${Math.round((1 - sp.ratio) * 100)}% shorter` : 'As long as'} than your longest run in the 30 days before (<a href="#runs/${sp.prior_longest_id}">${two(dist(sp.prior_longest_m))} ${esc(st.unit)}</a>)${sp.level ? ` <span class="tag">${esc(SPIKE_WORD[sp.level])}</span>` : ''}` : sp ? 'No runs in the 30 days before this one.' : ''
     ].filter(Boolean) : [];
     const charts = [
       { key: 'pace', title: 'Pace', alt: `Pace over the run, minutes per ${st.unit}`, color: '--c-run', invert: true, clip: true, steps: [15, 30, 60, 120, 300], fmt: v => fmtPace(v) },
@@ -1479,15 +1497,16 @@
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
 
   window.MileStats = {
-    /* sub is the part after #stats/, a run's ID for its own page. */
+    /* sub is the part after #stats/: achievements[/<id>], shoes, runs, or a run's ID for its own page. */
     show(sub) {
       const achM = /^achievements\/([\w-]{1,64})$/.exec(sub || '');
       st.achId = achM ? achM[1] : null;
-      st.page = sub === 'achievements' || sub === 'shoes' || achM ? (achM ? 'achievements' : sub) : null;
+      st.page = sub === 'achievements' || sub === 'shoes' || sub === 'runs' || achM ? (achM ? 'achievements' : sub) : null;
       if (st.achId && !st.index && !st.loading) load();
       if (st.page !== 'shoes') st.shoeEdit = null;
       if (!st.shoes) loadShoes();
-      if (st.page === 'shoes' && !st.index && !st.loading) load();
+      if ((st.page === 'shoes' || st.page === 'runs') && !st.index && !st.loading) load();
+      if (st.page === 'runs' && !st.sync) checkSync();
       st.runId = /^\d{1,12}$/.test(sub || '') ? Number(sub) : null;
       if (!st.ach) loadAch();
       if (!st.training && !st.page) loadTraining();

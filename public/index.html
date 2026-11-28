@@ -131,6 +131,9 @@ main { padding-block: 24px 48px; }
 .menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 8; min-width: 190px; padding: 6px; display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
 .menu-list a { padding: 10px 12px; border-radius: 5px; color: var(--fg); text-decoration: none; font-weight: 600; }
 .menu-list a:hover, .menu-list a[aria-current="page"] { background: var(--sunk); }
+/* Runs and Achievements: tabs when there's room, in the ⋯ menu when there isn't. */
+@media (max-width: 979px) { nav.tabs .wide-tab { display: none; } }
+@media (min-width: 980px) { .menu-list .narrow-tab { display: none; } }
 
 /* Calendar */
 .cal-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
@@ -323,7 +326,7 @@ details.numbers .scroll { margin-top: 10px; }
 }
 /* Phones show date, distance, time and pace; climb and temperature need a wider screen. */
 @media (max-width: 479px) { .run-table .wide, .bench .wide { display: none; } }
-/* Achievements (#stats/achievements, plus a summary on Stats and a list on each run) */
+/* Achievements (#achievements, plus a summary on Stats and a list on each run) */
 .ach-summary, .ach-block { display: grid; gap: 12px; }
 .ach-summary h2, .ach-block h2 { font: 800 24px/1.1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
 .runs-head .go { margin-left: auto; font-weight: 600; text-decoration: none; }
@@ -349,7 +352,7 @@ details.numbers .scroll { margin-top: 10px; }
 .ach a:not(.ach-open) { position: relative; z-index: 1; }
 .ach:has(a.ach-open:hover) { border-color: var(--accent); }
 .ach h3 a.ach-open:focus-visible { outline: none; } .ach:has(a.ach-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* One achievement's page (#stats/achievements/<id>) */
+/* One achievement's page (#achievements/<id>) */
 .ach-detail { display: grid; gap: 8px; max-width: 640px; }
 .ach-detail h1 { font: 800 34px/1.05 var(--display); text-transform: uppercase; letter-spacing: .02em; }
 .ach-status { display: grid; gap: 6px; max-width: 360px; }
@@ -379,7 +382,7 @@ details.numbers .scroll { margin-top: 10px; }
 .run-shoe { max-width: 420px; }
 .later-list { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
 
-/* One run (#stats/<id>) */
+/* One run (#runs/<id>) */
 .back { font-weight: 600; text-decoration: none; justify-self: start; }
 .run-facts { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 .run-facts .stat strong { font-size: clamp(34px, 7vw, 48px); }
@@ -433,11 +436,15 @@ details.token-box[open] > summary { margin-bottom: 4px; }
         <a href="#training" data-nav="training">Training</a>
         <a href="#progress" data-nav="progress">Progress</a>
         <a href="#stats" data-nav="stats">Stats</a>
+        <a class="wide-tab" href="#runs" data-nav="runs">Runs</a>
+        <a class="wide-tab" href="#achievements" data-nav="achievements">Achievements</a>
         <a href="#smooth" data-nav="smooth">Smooth</a>
       </nav>
       <div class="menu">
         <button class="btn icon-btn menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="menu" aria-label="More">⋯</button>
         <div class="menu-list" id="menu" hidden>
+          <a class="narrow-tab" href="#runs" data-nav="runs">Runs</a>
+          <a class="narrow-tab" href="#achievements" data-nav="achievements">Achievements</a>
           <a href="#settings" data-nav="settings">Settings</a>
         </div>
       </div>
@@ -2300,21 +2307,31 @@ function renderPlanViews() {
   renderSettingsData();
   updateReplaceNote();
 }
-const VIEWS = ['training', 'progress', 'stats', 'smooth', 'settings', 'import'];
+const VIEWS = ['training', 'progress', 'stats', 'runs', 'achievements', 'smooth', 'settings', 'import'];
+/* Runs and Achievements are tabs of their own, drawn by the Stats code. */
+const STATS_VIEWS = ['stats', 'runs', 'achievements'];
+const NARROW_NAV = matchMedia('(max-width: 979px)');
 function route() {
   let [v, ...rest] = (location.hash || '').replace('#', '').split('/');
   const sub = rest.join('/');
   /* Old links: Today and Calendar are now one Training page. */
   const toCalendar = v === 'calendar';
   if (v === 'today' || v === 'calendar') { v = 'training'; history.replaceState(history.state, '', '#training'); }
+  /* Old links: #stats/achievements[/<id>] and #stats/<run> */
+  if (v === 'stats' && /^(achievements(\/|$)|\d+$)/.test(sub)) {
+    const to = sub.startsWith('achievements') ? `#${sub}` : `#runs/${sub}`;
+    history.replaceState(history.state, '', to);
+    return route();
+  }
   if (!VIEWS.includes(v)) v = 'training';
   state.view = v;
   closeMenu();
-  VIEWS.forEach(n => { $('v-' + n).hidden = n !== v; });
+  const pane = STATS_VIEWS.includes(v) ? 'stats' : v;
+  VIEWS.filter(n => !STATS_VIEWS.includes(n) || n === 'stats').forEach(n => { $('v-' + n).hidden = n !== pane; });
   document.querySelectorAll('[data-nav]').forEach(a => {
     if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  $('menu-btn').classList.toggle('current', v === 'import' || v === 'settings');
+  markMenu();
   window.scrollTo(0, 0);
   if (v === 'training') {
     renderToday(); renderCalendar();
@@ -2323,8 +2340,18 @@ function route() {
   if (v === 'progress') renderProgress();
   if (v === 'settings') { renderSettingsData(); loadAbout(); }
   if (v === 'smooth' || v === 'settings') smoothHealth();
-  if (v === 'stats' && window.MileStats) window.MileStats.show(sub);
+  if (window.MileStats) {
+    if (v === 'stats') window.MileStats.show(sub);
+    if (v === 'achievements') window.MileStats.show(sub ? `achievements/${sub}` : 'achievements');
+    if (v === 'runs') window.MileStats.show(sub || 'runs');
+  }
 }
+/* The ⋯ button lights up when the page you're on is one of its items. */
+function markMenu() {
+  const v = state.view;
+  $('menu-btn').classList.toggle('current', v === 'import' || v === 'settings' || ((v === 'runs' || v === 'achievements') && NARROW_NAV.matches));
+}
+NARROW_NAV.addEventListener('change', markMenu);
 function closeMenu() { $('menu').hidden = true; $('menu-btn').setAttribute('aria-expanded', 'false'); }
 $('bd-month').addEventListener('change', fillDays);
 $('about-form').addEventListener('submit', saveAbout);
