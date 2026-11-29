@@ -1248,13 +1248,18 @@
   /* Heart rate against grade-adjusted pace, one dot per 200 m, shaded from start (faint) to
      finish (bright). Down and to the right is less effort for the speed; dots climbing as they
      brighten at the same pace are drift (fatigue, heat). */
-  function hrGapPoints(s) {
+  /* lag: seconds of moving time to look ahead for the heart rate, since it trails effort. */
+  const LAG_KEY = 'mile-marker-hr-lag', LAGS = [0, 30, 60];
+  function readLag() { try { const v = Number(localStorage.getItem(LAG_KEY)); return LAGS.includes(v) ? v : 0; } catch (e) { return 0; } }
+  function hrGapPoints(s, lag = 0) {
     const flat = flatOf(s);
     if (!flat || !s.hr) return [];
-    const seg = 200, out = [];
+    const seg = 200, out = [], end = s.t[s.n - 1];
+    const atT = x => { let lo = 0, hi = s.n - 1; if (x <= s.t[0]) return 0; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s.t[mid] <= x) lo = mid; else hi = mid; } return lo; };
     for (let a = 0; a + seg / 2 < s.total; a += seg) {
-      const b = Math.min(s.total, a + seg), secs = timeAt(s, b) - timeAt(s, a), fm = flatAt(flat, b) - flatAt(flat, a);
-      const i0 = at(s.d, a), hr = mean(s.hr, i0, Math.max(i0, at(s.d, b)));
+      const b = Math.min(s.total, a + seg), ta = timeAt(s, a), tb = timeAt(s, b), secs = tb - ta, fm = flatAt(flat, b) - flatAt(flat, a);
+      if (tb + lag > end) break;
+      const i0 = atT(ta + lag), hr = mean(s.hr, i0, Math.max(i0, atT(tb + lag)));
       if (secs > 0 && fm > 0 && hr != null) out.push({ x: (a + b) / 2, gap: secs / dist(fm), hr });
     }
     return out;
@@ -1419,7 +1424,7 @@
       ...(x.segments || []).map(e => { const sg = st.training.segments[e.seg]; return sg ? `${esc(sg.name)} ${sg.dir === 'up' ? 'climb' : 'descent'}: <b>${clock(e.secs)}</b>${e.hr_avg != null ? ` at ${Math.round(e.hr_avg)} bpm` : ''}` : ''; }),
       sp && sp.ratio != null ? `${sp.ratio > 1 ? `${Math.round((sp.ratio - 1) * 100)}% longer` : sp.ratio < 1 ? `${Math.round((1 - sp.ratio) * 100)}% shorter` : 'As long as'} than your longest run in the 30 days before (<a href="#runs/${sp.prior_longest_id}">${two(dist(sp.prior_longest_m))} ${esc(st.unit)}</a>)${sp.level ? ` <span class="tag">${esc(SPIKE_WORD[sp.level])}</span>` : ''}` : sp ? 'No runs in the 30 days before this one.' : ''
     ].filter(Boolean) : [];
-    const hrGap = s ? hrGapPoints(s) : [];
+    let lag = readLag(), hrGap = s ? hrGapPoints(s, lag) : [];
     const charts = [
       { key: 'pace', title: 'Pace', alt: `Pace over the run, minutes per ${st.unit}`, color: '--c-run', invert: true, clip: true, steps: [15, 30, 60, 120, 300], fmt: v => fmtPace(v) },
       { key: 'elev', title: `Elevation (${st.unit === 'km' ? 'm' : 'ft'})`, alt: 'Elevation over the run', color: '--c-long', scale: st.unit === 'km' ? 1 : 1 / FT, fmt: v => fmtElev(v) },
@@ -1454,10 +1459,11 @@
       <section class="run-tracks"><div class="readout" id="run-readout" aria-live="off">Hover or touch a chart to see each point.</div>
         ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div></div>`).join('')}
         <p class="muted small">Distance along the run in ${esc(st.unit)}. Pace is averaged over 200 m of moving time; pauses are left out.</p></section>
-      ${hrGap.length > 4 ? `<section class="chart-card"><h2>Heart rate and hill-adjusted pace</h2>
+      ${hrGap.length > 4 ? `<section class="chart-card" id="hrgap-card"><div class="split-head"><h2>Heart rate and hill-adjusted pace</h2>
+        <div class="seg" role="radiogroup" aria-label="Heart rate shifted for lag">${LAGS.map(v => `<label><input type="radio" name="hr-lag" value="${v}" ${v === lag ? 'checked' : ''}><span>${v ? `+${v} s` : 'No shift'}</span></label>`).join('')}</div></div>
         <div class="chart" id="run-hrgap" data-alt="Heart rate against grade-adjusted pace for each 200 m of the run"></div>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot" style="opacity:.25"></i>Start</span><span style="--k:var(--c-run)"><i class="bar dot"></i>Finish</span></div>
-        <p class="muted small">One dot for each 200 m: its pace adjusted for hills against your average heart rate over it. Faster is to the right. Later dots are brighter. If they sit higher at the same pace, that’s drift: the same speed costing more heartbeats late in the run. Heart rate lags effort by about half a minute, so short surges and walks show up a dot late.</p></section>` : ''}`
+        <p class="muted small">One dot for each 200 m: its pace adjusted for hills against your average heart rate over it. Faster is to the right. Later dots are brighter. If they sit higher at the same pace, that’s drift: the same speed costing more heartbeats late in the run. Heart rate lags effort by about half a minute, so short surges and walks show up a dot late; +30 s or +60 s pairs each stretch with your heart rate that much later, which lines them up.</p></section>` : ''}`
       : '<p class="muted">This run has no recorded track, so there are no splits or charts.</p>'}
       ${trLine.length ? `<section class="notables run-training"><h2 class="small-h">Training</h2><ul>${trLine.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}`;
     if (!s) return;
@@ -1465,7 +1471,16 @@
     const rows = sampled(s);
     drawRoute(document.getElementById('run-route'), s, splits);
     charts.forEach(c => drawTrack(document.getElementById(`run-${c.key}`), rows, { ...c, total: s.total }));
-    if (hrGap.length > 4) drawHrGap(document.getElementById('run-hrgap'), hrGap, st.training && st.training.settings && st.training.settings.easy_max);
+    const easyMax = st.training && st.training.settings && st.training.settings.easy_max;
+    if (hrGap.length > 4) {
+      drawHrGap(document.getElementById('run-hrgap'), hrGap, easyMax);
+      document.getElementById('hrgap-card').addEventListener('change', e => {
+        if (e.target.name !== 'hr-lag') return;
+        lag = Number(e.target.value);
+        try { localStorage.setItem(LAG_KEY, String(lag)); } catch (err) { /* per-device convenience only */ }
+        drawHrGap(document.getElementById('run-hrgap'), hrGapPoints(s, lag), easyMax);
+      });
+    }
     const readout = document.getElementById('run-readout');
     cursorHooks.push(x => {
       if (x == null) { readout.textContent = 'Hover or touch a chart to see each point.'; return; }
