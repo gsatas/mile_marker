@@ -592,7 +592,7 @@
     const raceRow = runs().find(r => p && r.id === p.from);
     const floor = p && p.effort === 'below';
     const head = p ? `<p>From <a href="#runs/${p.from}">${esc(raceRow && raceRow.notes ? raceRow.notes.split('\n')[0] : raceRow && raceRow.city ? `the ${raceRow.city} race` : 'your race')}, ${esc(runDay(p.date))}</a> (VDOT ${one(p.vdot)})${floor ? ', run below race effort, so these are a floor: you’re probably faster' : ''}:</p>
-      <section class="stats run-facts">${p.times.map(x => `<div class="stat"><span class="label">${esc(x.name)}</span><strong>${floor ? '<small>≤ </small>' : ''}${clock(x.secs)}</strong><span class="muted small">${fmtPace(paceOf(x.secs, x.distance_m))}/${esc(st.unit)}</span></div>`).join('')}</section>`
+      <section class="stats run-facts">${p.times.map(x => `<div class="stat"><span class="label">${esc(x.name)}</span><strong>${floor && !x.ran ? '<small>≤ </small>' : ''}${clock(x.secs)}</strong><span class="muted small">${fmtPace(paceOf(x.secs, x.distance_m))}/${esc(st.unit)}${x.ran ? `<br>You ran it, <a href="#runs/${x.ran.run}">${esc(runDay(x.ran.date))}</a>` : ''}</span></div>`).join('')}</section>`
       : '<p class="muted">No races in the last 120 days to predict from.</p>';
     const effortWord = { race: 'Race effort', below: 'Below race effort', unknown: '–' };
     const races = [...t.races].sort((a, b) => b.date.localeCompare(a.date));
@@ -600,7 +600,7 @@
       `<tr><td class="nw"><a href="#runs/${x.id}">${esc(runDay(x.date))}</a></td><td class="n">${two(dist(x.distance_m))}</td><td class="n">${clock(x.secs)}</td><td class="n">${one(x.vdot)}</td><td class="small">${esc(effortWord[x.effort])}${x.hr_share ? ` <span class="muted">(${Math.round(x.hr_share * 100)}% of max HR)</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
     const five = p && p.times.find(x => x.key === '5k');
     return fold('predict', 'Race predictor', five ? `5K ${p.effort === 'below' ? '≤ ' : ''}${clock(five.secs)}` : '', `${head}
-      <p class="muted small">Daniels’ VDOT: the time you could run at other distances with the same fitness, from your best race in the last 120 days. It assumes an all-out race and training for the distance, so it’s optimistic for distances you haven’t built up to; the half most of all, until your long runs are longer. A race averaging under 85% of max heart rate counts as below race effort.</p>
+      <p class="muted small">Daniels’ VDOT: the time you could run at other distances with the same fitness, from your best race in the last 120 days. Where you’ve actually run a distance faster in that time (the fastest stretch of any run), that time shows instead. It assumes an all-out race and training for the distance, so it’s optimistic for distances you haven’t built up to; the half most of all, until your long runs are longer. A race averaging under 85% of max heart rate counts as below race effort.</p>
       ${table}`);
   }
 
