@@ -1192,13 +1192,13 @@ function weeklySeries(plan, today) {
   for (let mon = start; mon <= end; mon = addDays(mon, 7)) {
     const t = weekTotals(all, mon), future = mon > thisWeek;
     cumP += t.planned; cumA += t.actual;
-    const longs = t.workouts.filter(w => w.type === 'long');
-    const pLongs = longs.filter(w => !w.excluded && w.planned_distance != null).map(w => w.planned_distance);
-    const aLongs = longs.filter(w => w.status === 'done' && w.actual_distance != null).map(w => w.actual_distance);
+    /* The week's longest run, whatever its type: a week without a "long" workout (a race
+       week, say) still has one. */
+    const pLong = Math.max(0, ...t.workouts.map(plannedDist)), aLong = Math.max(0, ...t.workouts.map(actualDist));
     out.push({
       mon, planWeek: t.planWeek, future, current: mon === thisWeek, planned: t.planned, actual: future ? null : t.actual,
       cumPlanned: cumP, cumActual: future ? null : cumA,
-      longPlanned: pLongs.length ? Math.max(...pLongs) : null, longActual: aLongs.length ? Math.max(...aLongs) : null
+      longPlanned: pLong || null, longActual: future || !aLong ? null : aLong
     });
   }
   return out;
@@ -1322,7 +1322,7 @@ function renderProgress() {
   const gap = s.actualTotal - s.plannedDue;
   const gapText = Math.abs(gap) < .05 ? 'On plan through today.' : `${num(Math.abs(gap))} ${unit} ${gap < 0 ? 'behind' : 'ahead of'} plan through today.`;
   const longDone = rows.map(r => r.longActual).filter(v => v != null), longPlan = rows.map(r => r.longPlanned).filter(v => v != null);
-  const longText = `${longDone.length ? `Longest so far: ${num(Math.max(...longDone))} ${unit}.` : 'No long runs logged yet.'}${longPlan.length ? ` The plan peaks at ${num(Math.max(...longPlan))} ${unit}.` : ''}`;
+  const longText = `${longDone.length ? `Longest so far: ${num(Math.max(...longDone))} ${unit}.` : 'No runs logged yet.'}${longPlan.length ? ` The plan peaks at ${num(Math.max(...longPlan))} ${unit}.` : ''}`;
   const thisWeek = rows.find(r => r.current);
   const weekText = thisWeek ? `This week: ${num(thisWeek.actual)} of ${num(thisWeek.planned)} ${unit}.` : `${num(s.actualTotal)} of ${num(s.plannedTotal)} ${unit} in total.`;
   el.innerHTML = `
@@ -1342,12 +1342,12 @@ function renderProgress() {
       <section class="chart-card"><h2>Total distance</h2><p class="muted">${esc(gapText)}</p>
         <div class="chart-key"><span style="--k:var(--c-plan)"><i class="dash"></i>Planned</span><span style="--k:var(--c-run)"><i></i>Run</span></div>
         <div class="chart" id="chart-total" data-alt="Cumulative planned and actual ${esc(unit)}"></div></section>
-      <section class="chart-card"><h2>Long runs</h2><p class="muted">${esc(longText)}</p>
+      <section class="chart-card"><h2>Longest run each week</h2><p class="muted">${esc(longText)}</p>
         <div class="chart-key"><span style="--k:var(--c-plan)"><i class="dash"></i>Planned</span><span style="--k:var(--c-run)"><i></i>Run</span></div>
-        <div class="chart" id="chart-long" data-alt="Planned and actual long run ${esc(unit)} for each week"></div></section>
+        <div class="chart" id="chart-long" data-alt="Planned and actual longest run ${esc(unit)} for each week"></div></section>
     </div>
     <details class="numbers"><summary>Show the numbers</summary>
-      <div class="scroll" tabindex="0" aria-label="Weekly numbers"><table><thead><tr><th>Wk</th><th class="nw">Starts</th><th>Planned</th><th>Run</th><th class="nw">Total planned</th><th class="nw">Total run</th><th class="nw">Long planned</th><th class="nw">Long run</th></tr></thead><tbody>
+      <div class="scroll" tabindex="0" aria-label="Weekly numbers"><table><thead><tr><th>Wk</th><th class="nw">Starts</th><th>Planned</th><th>Run</th><th class="nw">Total planned</th><th class="nw">Total run</th><th class="nw">Longest planned</th><th class="nw">Longest run</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${esc(r.planWeek ?? '')}</td><td class="nw">${esc(fmtShort(r.mon))}</td><td>${num(r.planned)}</td><td>${r.actual == null ? '' : num(r.actual)}</td><td>${num(r.cumPlanned)}</td><td>${r.cumActual == null ? '' : num(r.cumActual)}</td><td>${r.longPlanned == null ? '' : num(r.longPlanned)}</td><td>${r.longActual == null ? '' : num(r.longActual)}</td></tr>`).join('')}
       </tbody></table></div></details>
     `;
