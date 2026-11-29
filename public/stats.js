@@ -476,6 +476,70 @@
     }, ({ p }) => { location.hash = `runs/${p.r.id}`; });
   }
 
+  /* Each run's steady part: heart rate against hill-adjusted pace, over faint curves of equal
+     efficiency factor, so a run that moves along a curve changed speed, not fitness. Older runs
+     are fainter. */
+  function drawEfMap(host, list, easyMax) {
+    const width = Math.max(260, host.clientWidth || 600), height = 280;
+    const m = { l: 40, r: 12, t: 14, b: 26 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
+    const pts = list.map(r => ({ r, x: trOf(r.id) })).filter(o => o.x && o.x.steady_gap_s_per_km != null && o.x.steady_hr != null)
+      .sort((a, b) => a.r.start.localeCompare(b.r.start)).map(o => ({ ...o, gap: perUnit(o.x.steady_gap_s_per_km), hr: o.x.steady_hr }));
+    const g = pts.map(p => p.gap), h = pts.map(p => p.hr).concat(easyMax ? [easyMax] : []);
+    const stepX = Math.max(...g) - Math.min(...g) > 240 ? 60 : 30;
+    const fast = Math.floor((Math.min(...g) - 20) / stepX) * stepX, slow = Math.ceil((Math.max(...g) + 20) / stepX) * stepX;
+    const lo = Math.floor((Math.min(...h) - 4) / 5) * 5, hi = Math.ceil((Math.max(...h) + 4) / 5) * 5;
+    const X = v => m.l + ((slow - v) / (slow - fast)) * pw, Y = v => m.t + ph - ((v - lo) / (hi - lo)) * ph;
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Heart rate against hill-adjusted pace for each run's steady part">`;
+    const stepY = hi - lo > 40 ? 10 : 5;
+    for (let v = lo; v <= hi; v += stepY) svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    for (let v = fast; v <= slow; v += stepX) svg += `<text x="${X(v)}" y="${height - 6}" text-anchor="middle">${fmtPace(v)}</text>`;
+    /* EF = metres a minute ÷ bpm. Pace shown is seconds per unit, so metres a minute = unitM()·60/pace. */
+    svg += `<clipPath id="efmap-clip"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath><g clip-path="url(#efmap-clip)">`;
+    [0.7, 0.8, 0.9, 1.0, 1.1, 1.2].forEach(ef => {
+      const at = v => unitM() * 60 / v / ef, n = 24;
+      const d = Array.from({ length: n + 1 }, (_, i) => { const v = slow - (slow - fast) * i / n; return `${i ? 'L' : 'M'}${X(v).toFixed(1)} ${Y(at(v)).toFixed(1)}`; }).join('');
+      svg += `<path d="${d}" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="2 4"/>`;
+      /* Label where the curve leaves the top, or at the right edge if it doesn't. */
+      let v = unitM() * 60 / ef / (hi - 1); if (v < fast) v = fast;
+      if (v <= slow && at(v) >= lo) svg += `<text x="${X(v) - 4}" y="${Y(Math.min(hi - 1, at(v))) + 12}" text-anchor="end" fill="var(--muted)" font-size="11">EF ${ef.toFixed(1)}</text>`;
+    });
+    svg += '</g>';
+    if (easyMax && easyMax >= lo && easyMax <= hi) svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(easyMax)}" y2="${Y(easyMax)}" stroke="var(--c-easy)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${m.l + 4}" y="${Y(easyMax) - 5}">Easy up to ${easyMax}</text>`;
+    const n = Math.max(1, pts.length - 1);
+    pts.forEach((p, i) => {
+      const op = (0.25 + 0.75 * i / n).toFixed(2), cx = X(p.gap).toFixed(1), cy = Y(p.hr).toFixed(1);
+      const dot = p.r.is_race ? `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--bg)" stroke="var(--c-race)" stroke-opacity="${op}" stroke-width="2.5"/>`
+        : `<circle cx="${cx}" cy="${cy}" r="5" fill="${p.x.warm ? 'var(--warn)' : 'var(--c-run)'}" fill-opacity="${op}" stroke="var(--bg)" stroke-width="1.5"/>`;
+      svg += `<a href="#runs/${p.r.id}" data-i="${i}" aria-label="${esc(`${runDay(p.r.date)}: ${fmtPace(p.gap)} per ${st.unit} adjusted for hills at ${Math.round(p.hr)} bpm. Open this run`)}">${dot}</a>`;
+    });
+    svg += `<circle class="cdot" r="7.5" fill="none" stroke="var(--fg)" stroke-width="2" visibility="hidden"/></svg><div class="tip" hidden></div>`;
+    host.innerHTML = svg;
+    const tip = host.querySelector('.tip'), ring = host.querySelector('.cdot');
+    let shown = null;
+    const hide = () => { tip.hidden = true; ring.setAttribute('visibility', 'hidden'); shown = null; host.style.cursor = ''; };
+    const show = e => {
+      const box = host.getBoundingClientRect(), k = width / box.width, px = (e.clientX - box.left) * k, py = (e.clientY - box.top) * k;
+      let best = null, bd = Infinity;
+      pts.forEach(p => { const d = (X(p.gap) - px) ** 2 + (Y(p.hr) - py) ** 2; if (d < bd) { bd = d; best = p; } });
+      if (!best || bd > 28 * 28) return hide();
+      shown = best; host.style.cursor = 'pointer';
+      ring.setAttribute('cx', X(best.gap)); ring.setAttribute('cy', Y(best.hr)); ring.setAttribute('visibility', 'visible');
+      tip.innerHTML = `<b>${esc(runDay(best.r.date))}${best.r.is_race ? ' · Race' : ''}</b>${fmtPace(best.gap)}/${esc(st.unit)} adjusted for hills at ${Math.round(best.hr)} bpm<br>Efficiency ${best.x.efficiency.toFixed(2)} · ${two(dist(best.r.distance_m))} ${esc(st.unit)}<br><span class="tip-hint">${e.pointerType === 'mouse' ? 'Click' : 'Tap again'} to open</span>`;
+      tip.hidden = false;
+      const cx = X(best.gap) / k, tw = tip.offsetWidth;
+      tip.style.left = `${Math.max(0, Math.min(box.width - tw, cx > box.width / 2 ? cx - tw - 12 : cx + 12))}px`;
+      tip.style.top = '8px';
+    };
+    host.onpointermove = e => { if (e.pointerType === 'mouse') show(e); };
+    host.onpointerleave = e => { if (e.pointerType === 'mouse') hide(); };
+    host.onclick = e => {
+      e.preventDefault();
+      const link = e.target.closest('a[data-i]');
+      if (link && e.detail === 0) { location.hash = `runs/${pts[Number(link.dataset.i)].r.id}`; return; }   // keyboard: Enter on a dot
+      const before = shown; show(e);
+      if (shown && (before === shown || matchMedia('(hover: hover)').matches)) location.hash = `runs/${shown.r.id}`;
+    };
+  }
   /* The days a range covers, for the fitness chart. */
   function rangeDays(range) {
     const span = range.key === 'since' ? [st.index.since, '9999'] : range.key === 'all' ? ['0000', '9999'] : [`${range.key}-01-01`, `${range.key}-12-31`];
@@ -630,6 +694,7 @@
     const withEf = range.shown.filter(r => (trOf(r.id) || {}).efficiency != null);
     const lastEf = [...runs()].sort((a, b) => b.start.localeCompare(a.start)).find(r => (trOf(r.id) || {}).efficiency != null);
     const latestEf = lastEf ? trOf(lastEf.id).efficiency : null;
+    const withMap = range.shown.filter(r => (trOf(r.id) || {}).steady_gap_s_per_km != null);
     const est = range.shown.filter(r => (trOf(r.id) || {}).trimp_est).length;
     return `${long}
       ${fold('refpace', `Pace at ${ref} bpm`, latestRef ? `Latest ${fmtPace(perUnit(latestRef))}/${esc(st.unit)}` : '', `${range.select}
@@ -642,6 +707,10 @@
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
         ${withEf.length ? '<div class="chart" id="stats-ef"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
         <p class="muted small">Compare runs of a similar kind: a steady easy run and a race, or a hot day and a cool one, aren’t like for like.</p>`)}
+      ${fold('efmap', 'Heart rate and pace by run', withMap.length ? `${plural(withMap.length, 'run')}` : '', `${range.select}
+        <p class="muted">One dot for each run: its heart rate against its pace adjusted for hills, both from the part after the first 10 minutes. The dotted curves are equal efficiency factor, so a run further along the same curve was faster, not fitter, and a run below and right of the others was more efficient. Older runs are fainter.</p>
+        <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span></div>
+        ${withMap.length ? '<div class="chart" id="stats-efmap"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}`)}
       ${fold('fitness', 'Fitness, fatigue and form', `Fitness ${Math.round(nowRow[2])} · form ${Math.round(nowRow[2] - nowRow[3]) < 0 ? '−' : ''}${Math.abs(Math.round(nowRow[2] - nowRow[3]))}`, `${range.select}
         <section class="stats run-facts">
           <div class="stat"><span class="label">Fitness</span><strong>${Math.round(nowRow[2])}</strong><span class="muted small">42-day load</span></div>
@@ -759,6 +828,8 @@
     if (refHost) drawRefPace(refHost, range.shown);
     const efHost = document.getElementById('stats-ef');
     if (efHost) drawRefPace(efHost, range.shown, 'ef');
+    const mapHost = document.getElementById('stats-efmap');
+    if (mapHost) drawEfMap(mapHost, range.shown, st.training.settings && st.training.settings.easy_max);
     if (fitHost) drawFitness(fitHost, rangeDays(range));
     const zoneHost = document.getElementById('stats-zones');
     if (zoneHost) drawZones(zoneHost, zoneWeeks(runs(), today()));
