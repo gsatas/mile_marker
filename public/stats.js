@@ -1245,6 +1245,54 @@
     };
     host.onpointermove = move; host.onpointerdown = move; host.onpointerleave = () => setCursor(null);
   }
+  /* Heart rate against grade-adjusted pace, one dot per 200 m, shaded from start (faint) to
+     finish (bright). Down and to the right is less effort for the speed; dots climbing as they
+     brighten at the same pace are drift (fatigue, heat). */
+  function hrGapPoints(s) {
+    const flat = flatOf(s);
+    if (!flat || !s.hr) return [];
+    const seg = 200, out = [];
+    for (let a = 0; a + seg / 2 < s.total; a += seg) {
+      const b = Math.min(s.total, a + seg), secs = timeAt(s, b) - timeAt(s, a), fm = flatAt(flat, b) - flatAt(flat, a);
+      const i0 = at(s.d, a), hr = mean(s.hr, i0, Math.max(i0, at(s.d, b)));
+      if (secs > 0 && fm > 0 && hr != null) out.push({ x: (a + b) / 2, gap: secs / dist(fm), hr });
+    }
+    return out;
+  }
+  function drawHrGap(host, pts, easyMax) {
+    const width = Math.max(260, host.clientWidth || 600), height = 240;
+    const m = { l: 40, r: 12, t: 12, b: 26 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
+    const g = pts.map(p => p.gap), h = pts.map(p => p.hr).concat(easyMax ? [easyMax] : []);
+    let slow = pct(g, 0.97) + 15, fast = pct(g, 0.02) - 15;
+    const span = slow - fast, stepX = span > 600 ? 120 : span > 240 ? 60 : 30;
+    fast = Math.floor(fast / stepX) * stepX; slow = Math.ceil(slow / stepX) * stepX;
+    let lo = Math.floor((Math.min(...h) - 5) / 10) * 10, hi = Math.ceil((Math.max(...h) + 5) / 10) * 10;
+    const X = v => m.l + ((slow - Math.max(fast, Math.min(slow, v))) / (slow - fast)) * pw;   // faster to the right
+    const Y = v => m.t + ph - ((v - lo) / (hi - lo)) * ph;
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${esc(host.dataset.alt || '')}">`;
+    for (let v = lo; v <= hi; v += hi - lo > 60 ? 20 : 10) svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    for (let v = fast; v <= slow; v += stepX) svg += `<text x="${X(v)}" y="${height - 6}" text-anchor="middle">${fmtPace(v)}</text>`;
+    if (easyMax) svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(easyMax)}" y2="${Y(easyMax)}" stroke="var(--c-easy)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${width - m.r}" y="${Y(easyMax) - 5}" text-anchor="end">Easy up to ${easyMax}</text>`;
+    const n = Math.max(1, pts.length - 1);
+    pts.forEach((p, i) => { svg += `<circle cx="${X(p.gap).toFixed(1)}" cy="${Y(p.hr).toFixed(1)}" r="4.5" fill="var(--c-run)" fill-opacity="${(0.2 + 0.8 * i / n).toFixed(2)}" stroke="var(--bg)" stroke-width="1.5"/>`; });
+    svg += `<circle class="cdot" r="6" fill="none" stroke="var(--fg)" stroke-width="2" visibility="hidden"/></svg><div class="tip" hidden></div>`;
+    host.innerHTML = svg;
+    const tip = host.querySelector('.tip'), ring = host.querySelector('.cdot');
+    const hide = () => { tip.hidden = true; ring.setAttribute('visibility', 'hidden'); };
+    const show = e => {
+      const box = host.getBoundingClientRect(), k = width / box.width, px = (e.clientX - box.left) * k, py = (e.clientY - box.top) * k;
+      let best = null, bd = Infinity;
+      pts.forEach(p => { const d = (X(p.gap) - px) ** 2 + (Y(p.hr) - py) ** 2; if (d < bd) { bd = d; best = p; } });
+      if (!best || bd > 30 * 30) return hide();
+      ring.setAttribute('cx', X(best.gap)); ring.setAttribute('cy', Y(best.hr)); ring.setAttribute('visibility', 'visible');
+      tip.innerHTML = `<b>${two(dist(best.x))} ${esc(st.unit)} in</b>${fmtPace(best.gap)}/${esc(st.unit)} adjusted for hills<br>${Math.round(best.hr)} bpm`;
+      tip.hidden = false;
+      const cx = X(best.gap) / k, tw = tip.offsetWidth;
+      tip.style.left = `${Math.max(0, Math.min(box.width - tw, cx > box.width / 2 ? cx - tw - 12 : cx + 12))}px`;
+      tip.style.top = '8px';
+    };
+    host.onpointermove = show; host.onpointerdown = show; host.onpointerleave = hide;
+  }
   /* A faint street map behind the route, from run_smooth's local copy of OpenStreetMap. Drawn
      once it arrives; if it doesn't (no map for that area, or the smoother is down) the route
      stands on its own. Inside the box it's drawn as is; past the edge (the svg doesn't clip) a
@@ -1371,6 +1419,7 @@
       ...(x.segments || []).map(e => { const sg = st.training.segments[e.seg]; return sg ? `${esc(sg.name)} ${sg.dir === 'up' ? 'climb' : 'descent'}: <b>${clock(e.secs)}</b>${e.hr_avg != null ? ` at ${Math.round(e.hr_avg)} bpm` : ''}` : ''; }),
       sp && sp.ratio != null ? `${sp.ratio > 1 ? `${Math.round((sp.ratio - 1) * 100)}% longer` : sp.ratio < 1 ? `${Math.round((1 - sp.ratio) * 100)}% shorter` : 'As long as'} than your longest run in the 30 days before (<a href="#runs/${sp.prior_longest_id}">${two(dist(sp.prior_longest_m))} ${esc(st.unit)}</a>)${sp.level ? ` <span class="tag">${esc(SPIKE_WORD[sp.level])}</span>` : ''}` : sp ? 'No runs in the 30 days before this one.' : ''
     ].filter(Boolean) : [];
+    const hrGap = s ? hrGapPoints(s) : [];
     const charts = [
       { key: 'pace', title: 'Pace', alt: `Pace over the run, minutes per ${st.unit}`, color: '--c-run', invert: true, clip: true, steps: [15, 30, 60, 120, 300], fmt: v => fmtPace(v) },
       { key: 'elev', title: `Elevation (${st.unit === 'km' ? 'm' : 'ft'})`, alt: 'Elevation over the run', color: '--c-long', scale: st.unit === 'km' ? 1 : 1 / FT, fmt: v => fmtElev(v) },
@@ -1404,7 +1453,11 @@
       </div>
       <section class="run-tracks"><div class="readout" id="run-readout" aria-live="off">Hover or touch a chart to see each point.</div>
         ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div></div>`).join('')}
-        <p class="muted small">Distance along the run in ${esc(st.unit)}. Pace is averaged over 200 m of moving time; pauses are left out.</p></section>`
+        <p class="muted small">Distance along the run in ${esc(st.unit)}. Pace is averaged over 200 m of moving time; pauses are left out.</p></section>
+      ${hrGap.length > 4 ? `<section class="chart-card"><h2>Heart rate and hill-adjusted pace</h2>
+        <div class="chart" id="run-hrgap" data-alt="Heart rate against grade-adjusted pace for each 200 m of the run"></div>
+        <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot" style="opacity:.25"></i>Start</span><span style="--k:var(--c-run)"><i class="bar dot"></i>Finish</span></div>
+        <p class="muted small">One dot for each 200 m: its pace adjusted for hills against your average heart rate over it. Faster is to the right. Later dots are brighter. If they sit higher at the same pace, that’s drift: the same speed costing more heartbeats late in the run. Heart rate lags effort by about half a minute, so short surges and walks show up a dot late.</p></section>` : ''}`
       : '<p class="muted">This run has no recorded track, so there are no splits or charts.</p>'}
       ${trLine.length ? `<section class="notables run-training"><h2 class="small-h">Training</h2><ul>${trLine.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}`;
     if (!s) return;
@@ -1412,6 +1465,7 @@
     const rows = sampled(s);
     drawRoute(document.getElementById('run-route'), s, splits);
     charts.forEach(c => drawTrack(document.getElementById(`run-${c.key}`), rows, { ...c, total: s.total }));
+    if (hrGap.length > 4) drawHrGap(document.getElementById('run-hrgap'), hrGap, st.training && st.training.settings && st.training.settings.easy_max);
     const readout = document.getElementById('run-readout');
     cursorHooks.push(x => {
       if (x == null) { readout.textContent = 'Hover or touch a chart to see each point.'; return; }
