@@ -2203,8 +2203,9 @@ function stravaBox() {
   const err = smooth.sError ? `<p class="form-error">${esc(smooth.sError)}</p>` : '', note = smooth.sNote ? `<p class="write-done">${esc(smooth.sNote)}</p>` : '';
   const pass = '<label class="field" style="max-width:360px"><span>Passphrase</span><input id="strava-settings-pass" type="password" autocomplete="current-password"></label>';
   if (s.connected && s.scope_ok) return `<section class="step"><h2>Strava</h2>${note}
-    <p>Connected${s.athlete ? ` as <strong>${esc(s.athlete)}</strong>` : ''}. In the Smooth tab, previews get a Post to Strava button, and replacing a run can post the smoothed version too.</p>${err}
-    ${pass}<div class="actions"><button class="btn" type="button" data-action="strava-disconnect">Disconnect</button></div></section>`;
+    <p>Connected${s.athlete ? ` as <strong>${esc(s.athlete)}</strong>` : ''}. In the Smooth tab, previews get a Post to Strava button, and replacing a run can post the smoothed version too.</p>
+    ${s.read_ok ? '' : '<p class="small">Connect again to let Mile Marker read your activities too: it needs that to mark races, hide old runs from your followers’ feeds and see what’s already on Strava. Leave “View data about your private activities” ticked.</p>'}${err}
+    ${pass}<div class="actions">${s.read_ok ? '' : `<button class="btn primary" type="button" data-action="strava-connect" ${smooth.sBusy ? 'disabled' : ''}>${smooth.sBusy ? 'Opening Strava…' : 'Connect again'}</button>`}<button class="btn" type="button" data-action="strava-disconnect">Disconnect</button></div></section>`;
   return `<section class="step"><h2>Strava</h2>${note}
     <p>${s.connected ? 'Strava needs connecting again, with permission to upload activities.' : 'Connect once to post runs to Strava from the Smooth tab. Strava asks you to approve; leave “Upload your activities” ticked.'}</p>${err}
     ${pass}<div class="actions"><button class="btn primary" type="button" data-action="strava-connect" ${smooth.sBusy ? 'disabled' : ''}>${smooth.sBusy ? 'Opening Strava…' : 'Connect Strava'}</button></div></section>`;
