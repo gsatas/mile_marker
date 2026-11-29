@@ -427,26 +427,36 @@
       <p class="muted small">In a study of 5,200 runners, a run more than 10% longer than their longest in the 30 days before raised the risk of an overuse injury; how much the weekly total changed didn’t (Frandsen et al., BJSM 2025).</p>`);
   }
 
-  /* Each run's grade-adjusted pace scaled to the reference heart rate: faster is fitter. */
-  function drawRefPace(host, list) {
+  /* A per-run measure over time, with a 5-run average: pace at the reference heart rate (lower
+     is fitter, drawn at the top) or efficiency factor (higher is fitter). */
+  const PER_RUN = {
+    refpace: { has: x => x.pace_at_ref_s_per_km != null, val: x => perUnit(x.pace_at_ref_s_per_km), fmt: v => fmtPace(v), pad: 30, steps: [30, 60], top: 'low',
+      aria: () => `Grade-adjusted pace at ${st.training.ref_hr} bpm for each run, minutes per ${esc(st.unit)}`,
+      tip: v => `${fmtPace(v)}/${esc(st.unit)} at ${st.training.ref_hr} bpm`, avg: v => `${fmtPace(v)}/${esc(st.unit)}` },
+    ef: { has: x => x.efficiency != null, val: x => x.efficiency, fmt: v => v.toFixed(2), pad: 0.03, steps: [0.02, 0.05, 0.1], top: 'high',
+      aria: () => 'Efficiency factor for each run', tip: v => `Efficiency ${v.toFixed(2)}`, avg: v => v.toFixed(2) }
+  };
+  function drawRefPace(host, list, kind = 'refpace') {
+    const M = PER_RUN[kind];
     const width = Math.max(260, host.clientWidth || 600), height = 240;
     const m = { l: 44, r: 12, t: 16, b: 24 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
-    const rs = list.map(r => ({ r, x: trOf(r.id) })).filter(o => o.x && o.x.pace_at_ref_s_per_km != null)
+    const rs = list.map(r => ({ r, x: trOf(r.id) })).filter(o => o.x && M.has(o.x))
       .sort((a, b) => a.r.start.localeCompare(b.r.start));
     const pts = rs.map((o, i) => {
-      const win = rs.slice(Math.max(0, i - 4), i + 1).map(w => w.x.pace_at_ref_s_per_km);
-      return { ...o, pace: perUnit(o.x.pace_at_ref_s_per_km), avg: perUnit(win.reduce((a, v) => a + v, 0) / win.length) };
+      const win = rs.slice(Math.max(0, i - 4), i + 1).map(w => M.val(w.x));
+      return { ...o, pace: M.val(o.x), avg: win.reduce((a, v) => a + v, 0) / win.length };
     });
     const last = toUtc(pts[pts.length - 1].r.date) + 864e5;
     const day0 = toUtc(pts[0].r.date) - 864e5, day1 = Math.max(toUtc(today()) - last < 45 * 864e5 ? toUtc(today()) : last, day0 + 8 * 864e5);
     const X = iso => m.l + ((toUtc(iso) - day0) / (day1 - day0)) * pw;
-    const paces = pts.map(p => p.pace);
-    const lo = Math.floor((Math.min(...paces) - 30) / 30) * 30, hi = Math.ceil((Math.max(...paces) + 30) / 30) * 30;
-    const Y = p => m.t + ((p - lo) / (hi - lo)) * ph;
-    const stepY = (hi - lo) / 30 > 8 ? 60 : 30, ref = st.training.ref_hr;
-    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Grade-adjusted pace at ${ref} bpm for each run, minutes per ${esc(st.unit)}">`;
-    for (let p = Math.ceil(lo / stepY) * stepY; p <= hi; p += stepY) {
-      svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(p) + 4}" text-anchor="end">${fmtPace(p)}</text>`;
+    const paces = pts.map(p => p.pace), unit0 = M.steps[0];
+    const lo = Math.floor((Math.min(...paces) - M.pad) / unit0) * unit0, hi = Math.ceil((Math.max(...paces) + M.pad) / unit0) * unit0;
+    const Y = p => (M.top === 'low' ? m.t + ((p - lo) / (hi - lo)) * ph : m.t + ph - ((p - lo) / (hi - lo)) * ph);
+    const stepY = M.steps.find(v => (hi - lo) / v <= 8) || M.steps[M.steps.length - 1];
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${M.aria()}">`;
+    for (let k = Math.ceil(lo / stepY - 1e-9); k * stepY <= hi + 1e-9; k++) {
+      const p = k * stepY;
+      svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(p) + 4}" text-anchor="end">${M.fmt(p)}</text>`;
     }
     svg += dateTicks(day0, day1, X, width, height, m);
     if (pts.length > 1) svg += `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.r.date)} ${Y(p.avg)}`).join('')}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
@@ -455,14 +465,14 @@
       const dot = p.r.is_race
         ? `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="5" fill="var(--bg)" stroke="${p.x.warm ? c : 'var(--c-race)'}" stroke-width="2.5"/>`
         : `<circle cx="${X(p.r.date)}" cy="${Y(p.pace)}" r="4.5" fill="${c}" stroke="var(--bg)" stroke-width="2"/>`;
-      svg += `<a href="#runs/${p.r.id}" data-i="${i}" aria-label="${esc(`${runDay(p.r.date)}: ${fmtPace(p.pace)} per ${st.unit} at ${ref} bpm. Open this run`)}">${dot}</a>`;
+      svg += `<a href="#runs/${p.r.id}" data-i="${i}" aria-label="${esc(`${runDay(p.r.date)}: ${M.tip(p.pace).replace(/<[^>]+>/g, '')}. Open this run`)}">${dot}</a>`;
     });
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
     attachTip(host, width, pts.map(p => ({ x: X(p.r.date), p })), ({ p }) => {
       const wx = [p.x.temp_f != null ? fmtTemp((p.x.temp_f - 32) * 5 / 9) : '', p.x.dew_f != null ? `dew point ${fmtTemp((p.x.dew_f - 32) * 5 / 9)}` : ''].filter(Boolean).join(', ');
-      return `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${fmtPace(p.pace)}/${esc(st.unit)} at ${ref} bpm<br>
-        Ran ${fmtPace(perUnit(p.x.gap_s_per_km))}/${esc(st.unit)} adjusted for hills, at ${Math.round(p.x.steady_hr)} bpm after warming up${wx ? `<br>${esc(wx)}${p.x.warm ? ' · warm' : ''}` : ''}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}`;
+      return `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${M.tip(p.pace)}<br>
+        Ran ${fmtPace(perUnit(p.x.gap_s_per_km))}/${esc(st.unit)} adjusted for hills${p.x.steady_hr ? `, at ${Math.round(p.x.steady_hr)} bpm after warming up` : ''}${wx ? `<br>${esc(wx)}${p.x.warm ? ' · warm' : ''}` : ''}<br>Last 5 runs: ${M.avg(p.avg)}`;
     }, ({ p }) => { location.hash = `runs/${p.r.id}`; });
   }
 
@@ -617,6 +627,9 @@
     const withRef = range.shown.filter(r => (trOf(r.id) || {}).pace_at_ref_s_per_km != null);
     const lastRef = [...runs()].sort((a, b) => b.start.localeCompare(a.start)).find(r => (trOf(r.id) || {}).pace_at_ref_s_per_km != null);
     const latestRef = lastRef ? trOf(lastRef.id).pace_at_ref_s_per_km : null;
+    const withEf = range.shown.filter(r => (trOf(r.id) || {}).efficiency != null);
+    const lastEf = [...runs()].sort((a, b) => b.start.localeCompare(a.start)).find(r => (trOf(r.id) || {}).efficiency != null);
+    const latestEf = lastEf ? trOf(lastEf.id).efficiency : null;
     const est = range.shown.filter(r => (trOf(r.id) || {}).trimp_est).length;
     return `${long}
       ${fold('refpace', `Pace at ${ref} bpm`, latestRef ? `Latest ${fmtPace(perUnit(latestRef))}/${esc(st.unit)}` : '', `${range.select}
@@ -624,6 +637,11 @@
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
         ${withRef.length ? '<div class="chart" id="stats-refpace"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
         <p class="muted small">Heat raises heart rate at the same effort, so warm runs read slower. They’re marked, not corrected.</p>`)}
+      ${fold('ef', 'Efficiency factor', latestEf ? `Latest ${latestEf.toFixed(2)}` : '', `${range.select}
+        <p class="muted">Each run’s speed adjusted for hills, in metres a minute, divided by its heart rate: how far each heartbeat carries you. Higher means fitter. From the part after the first 10 minutes, like pace at ${ref} bpm, but it needs no resting heart rate or reference. Other apps may use yards a minute, which reads about 9% higher.</p>
+        <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
+        ${withEf.length ? '<div class="chart" id="stats-ef"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
+        <p class="muted small">Compare runs of a similar kind: a steady easy run and a race, or a hot day and a cool one, aren’t like for like.</p>`)}
       ${fold('fitness', 'Fitness, fatigue and form', `Fitness ${Math.round(nowRow[2])} · form ${Math.round(nowRow[2] - nowRow[3]) < 0 ? '−' : ''}${Math.abs(Math.round(nowRow[2] - nowRow[3]))}`, `${range.select}
         <section class="stats run-facts">
           <div class="stat"><span class="label">Fitness</span><strong>${Math.round(nowRow[2])}</strong><span class="muted small">42-day load</span></div>
@@ -739,6 +757,8 @@
     if (range.shown.some(r => paceOf(r.duration_s, r.distance_m) != null)) drawPace(document.getElementById('stats-pace'), range.shown);
     const refHost = document.getElementById('stats-refpace'), fitHost = document.getElementById('stats-fitness');
     if (refHost) drawRefPace(refHost, range.shown);
+    const efHost = document.getElementById('stats-ef');
+    if (efHost) drawRefPace(efHost, range.shown, 'ef');
     if (fitHost) drawFitness(fitHost, rangeDays(range));
     const zoneHost = document.getElementById('stats-zones');
     if (zoneHost) drawZones(zoneHost, zoneWeeks(runs(), today()));
@@ -1420,6 +1440,7 @@
     const sp = x && x.spike;
     const trLine = x ? [
       x.pace_at_ref_s_per_km != null && ref ? `Pace at ${ref} bpm: <b>${fmtPace(perUnit(x.pace_at_ref_s_per_km))}/${esc(st.unit)}</b>${x.warm ? ' (a warm run, so slower than it would be)' : ''}` : '',
+      x.efficiency != null ? `Efficiency factor: <b>${x.efficiency.toFixed(2)}</b> <span class="muted">(hill-adjusted metres a minute per heartbeat, after the first 10 minutes; higher is fitter)</span>` : '',
       x.decoupling_pct != null ? `Decoupling: <b>${one(x.decoupling_pct)}%</b> <span class="muted">(how much pace per heartbeat dropped from the first half to the second; under 5% is steady)</span>` : '',
       x.zones_s && st.training.settings.easy_max ? (() => { const z = x.zones_s, tot = z[0] + z[1] + z[2]; return tot ? `Intensity: <b>${Math.round(z[0] / tot * 100)}% easy</b> · ${Math.round(z[1] / tot * 100)}% moderate · ${Math.round(z[2] / tot * 100)}% hard` : ''; })() : '',
       ...(x.segments || []).map(e => { const sg = st.training.segments[e.seg]; return sg ? `${esc(sg.name)} ${sg.dir === 'up' ? 'climb' : 'descent'}: <b>${clock(e.secs)}</b>${e.hr_avg != null ? ` at ${Math.round(e.hr_avg)} bpm` : ''}` : ''; }),
