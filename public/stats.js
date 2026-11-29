@@ -980,7 +980,8 @@
         ${achCard(a).replace(/^<article class="ach[^"]*">.*?<\/p>/s, '<div class="ach-status">').replace(/<\/article>$/, '</div>')}</div>
       ${achDetail(a)}
       ${st.index ? achBehind(a) : a.earned.length ? '<p class="muted">Loading the runs…</p>' : ''}
-      ${achLadder(a, list)}`;
+      ${achLadder(a, list)}
+      <p class="back-bottom">${back}</p>`;
   }
   function runAchievements(id) {
     const hits = [];
@@ -1465,7 +1466,8 @@
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot" style="opacity:.25"></i>Start</span><span style="--k:var(--c-run)"><i class="bar dot"></i>Finish</span></div>
         <p class="muted small">One dot for each 200 m: its pace adjusted for hills against your average heart rate over it. Faster is to the right. Later dots are brighter. If they sit higher at the same pace, that’s drift: the same speed costing more heartbeats late in the run. Heart rate lags effort by about half a minute, so short surges and walks show up a dot late; +30 s or +60 s pairs each stretch with your heart rate that much later, which lines them up.</p></section>` : ''}`
       : '<p class="muted">This run has no recorded track, so there are no splits or charts.</p>'}
-      ${trLine.length ? `<section class="notables run-training"><h2 class="small-h">Training</h2><ul>${trLine.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}`;
+      ${trLine.length ? `<section class="notables run-training"><h2 class="small-h">Training</h2><ul>${trLine.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}
+      <p class="back-bottom">${back}</p>`;
     if (!s) return;
     cursorHooks = [];
     const rows = sampled(s);
