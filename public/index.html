@@ -467,11 +467,14 @@ details.token-box[open] > summary { margin-bottom: 4px; }
   <div id="v-smooth" class="smooth" hidden>
     <h1>Smooth a run</h1>
     <p class="muted">Preview your latest run, or paste a Smashrun run link. The smoother fetches the run, keeps a backup, and shows its corrected distance and splits. Previewing never changes Smashrun. Replacing a run needs the passphrase.</p>
+    <p class="muted small">To see how someone else’s run smooths, choose GPX file (for example one exported from Strava). It’s a preview only: nothing is saved or posted anywhere.</p>
     <div id="smooth-health"></div>
     <form class="smooth-form" id="smooth-form" novalidate>
       <label class="field"><span>Smashrun link or activity ID</span><input id="smooth-link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://smashrun.com/you/run/47383521"></label>
       <button class="btn primary" type="submit" id="smooth-go">Preview</button>
       <button class="btn" type="button" id="smooth-latest" data-action="smooth-latest">Latest run</button>
+      <button class="btn" type="button" id="smooth-gpx" data-action="smooth-gpx">GPX file</button>
+      <input id="smooth-gpx-file" type="file" accept=".gpx,application/gpx+xml" hidden>
     </form>
     <div id="smooth-out" class="smooth-out" aria-live="polite"></div>
     <div id="smooth-token"></div>
@@ -1938,13 +1941,49 @@ async function smoothHealth() {
 async function startSmooth(latest) {
   const link = $('smooth-link').value.trim();
   if (!latest && !link) { smooth.error = 'Paste a Smashrun link or activity ID, or choose Latest run.'; return renderSmooth(); }
+  sendPreview('preview', JSON.stringify(latest ? { latest: true } : { link }));
+}
+async function sendPreview(path, body) {
   clearTimeout(smooth.timer); clearTimeout(smooth.wtimer);
   smooth.error = ''; smooth.job = { status: 'queued' }; smooth.write = null; smooth.writeError = ''; smooth.local = null; smooth.localError = ''; smooth.force = false; smooth.target = null; smooth.logged = null; clearTimeout(smooth.sTimer); smooth.sPost = null; smooth.sPostError = '';
   renderSmooth();
-  const body = latest ? { latest: true } : { link };
-  try { smooth.job = await smoothFetch('preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); pollSmooth(); }
+  try { smooth.job = await smoothFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); pollSmooth(); }
   catch (e) { smooth.job = null; smooth.error = e.message; }
   renderSmooth();
+}
+/* Someone else's run from a GPX file: read here, and only the timed points go to the smoother. */
+const GPX_MAX_BYTES = 1900000;
+const localIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+function gpxPoints(text, fileName) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('That file isn’t a readable GPX file.');
+  const child = (el, name) => Array.from(el.getElementsByTagNameNS('*', name))[0];
+  const t = [], lat = [], lon = [], cad = [];
+  let t0 = null, anyCad = false;
+  for (const p of doc.getElementsByTagNameNS('*', 'trkpt')) {
+    const time = child(p, 'time'), ms = time ? Date.parse(time.textContent.trim()) : NaN;
+    const la = Number(p.getAttribute('lat')), lo = Number(p.getAttribute('lon'));
+    if (!Number.isFinite(ms) || !Number.isFinite(la) || !Number.isFinite(lo)) continue;
+    if (t0 === null) t0 = ms;
+    const c = child(p, 'cad') || child(p, 'cadence'), cv = c ? Number(c.textContent) : NaN;
+    if (Number.isFinite(cv)) anyCad = true;
+    t.push((ms - t0) / 1000); lat.push(Math.round(la * 1e7) / 1e7); lon.push(Math.round(lo * 1e7) / 1e7); cad.push(Number.isFinite(cv) ? cv : null);
+  }
+  if (t.length < 30) throw new Error('That file doesn’t have a timed GPS track to smooth. Route files without times can’t be smoothed.');
+  const trk = child(doc, 'trk'), named = trk && Array.from(trk.children).find(e => e.localName === 'name');
+  return { name: (named && named.textContent.trim()) || fileName.replace(/\.[^.]+$/, ''), start: localIso(new Date(t0)), t, lat, lon, cad: anyCad ? cad : null };
+}
+function startSmoothGpx(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    let body;
+    try { body = JSON.stringify(gpxPoints(String(r.result), file.name)); }
+    catch (e) { smooth.job = null; smooth.error = e.message; return renderSmooth(); }
+    if (body.length > GPX_MAX_BYTES) { smooth.job = null; smooth.error = 'That track is too long to smooth here.'; return renderSmooth(); }
+    sendPreview('preview-gpx', body);
+  };
+  r.onerror = () => { smooth.job = null; smooth.error = 'That file couldn’t be read.'; renderSmooth(); };
+  r.readAsText(file);
 }
 function pollSmooth() {
   clearTimeout(smooth.timer);
@@ -2260,6 +2299,7 @@ function renderSmooth() {
   const j = smooth.job, busy = j && (j.status === 'queued' || j.status === 'running');
   $('smooth-go').disabled = !!busy;
   $('smooth-latest').disabled = !!busy;
+  $('smooth-gpx').disabled = !!busy;
   $('smooth-go').textContent = busy ? 'Working…' : 'Preview';
   const out = $('smooth-out');
   if (smooth.error) { out.innerHTML = `<p class="form-error">${esc(smooth.error)}</p>`; return; }
@@ -2278,20 +2318,20 @@ function renderSmooth() {
     r.cadence_pct != null ? `cadence used on ${Math.round(r.cadence_pct)}% of the run` : 'no cadence used',
     r.offmap_stretches ? `${r.offmap_stretches} off-map ${r.offmap_stretches === 1 ? 'stretch uses' : 'stretches use'} the GPS shape` : '',
     r.pauses.recorded ? `${r.pauses.kept} of ${plural(r.pauses.recorded, 'pause')} kept` : ''].filter(Boolean);
-  const sp = r.splits[unit], wb = writeBox(r, m => `${conv(m).toFixed(2)} ${unit}`);
+  const sp = r.splits[unit], wb = r.gpx ? '' : writeBox(r, m => `${conv(m).toFixed(2)} ${unit}`);
   out.innerHTML = `
-    <div><h2>Run ${esc(r.activity_id)}</h2><p class="muted small">${esc(when)} · ${esc(fmtClock(r.elapsed_s))} elapsed, ${esc(fmtClock(r.moving_s))} moving</p></div>
+    <div><h2>${r.gpx ? esc(r.name) : `Run ${esc(r.activity_id)}`}</h2><p class="muted small">${esc(when)} · ${esc(fmtClock(r.elapsed_s))} elapsed, ${esc(fmtClock(r.moving_s))} moving</p></div>
     ${r.warnings.length ? `<ul class="issues warn">${r.warnings.map(w => `<li><span>${esc(capital(w))}</span></li>`).join('')}</ul>` : ''}
     <div class="facts">
-      <div><span class="label">On Smashrun now</span><strong>${show(d.smashrun_m)}</strong></div>
+      <div><span class="label">${r.gpx ? 'Recorded' : 'On Smashrun now'}</span><strong>${show(d.smashrun_m)}</strong></div>
       <div><span class="label">Smoothed</span><strong class="hero">${show(d.new_m)}</strong></div>
       <div><span class="label">Change</span><strong>${change < 0 ? '−' : '+'}${Math.abs(pct).toFixed(1)}%</strong><span class="muted small">${change < 0 ? '−' : '+'}${Math.abs(conv(change)).toFixed(2)} ${unit}</span></div>
     </div>
-    <p class="small muted">${esc(notes.join(' · '))}. Original saved as ${esc(r.backup)}.</p>
+    <p class="small muted">${esc(notes.join(' · '))}.${r.gpx ? ' From a GPX file: a preview only, and nothing was kept.' : ` Original saved as ${esc(r.backup)}.`}</p>
     <div class="actions"><button class="btn" type="button" data-action="smooth-copy" data-value="${conv(d.new_m).toFixed(2)}">Copy ${conv(d.new_m).toFixed(2)} ${unit}</button></div>
     ${wb}
-    ${stravaSection(r, m => `${conv(m).toFixed(2)} ${unit}`, !wb.includes('id="smooth-pass"'))}
-    ${logBox(r, unit, conv)}
+    ${r.gpx ? '' : stravaSection(r, m => `${conv(m).toFixed(2)} ${unit}`, !wb.includes('id="smooth-pass"'))}
+    ${r.gpx ? '' : logBox(r, unit, conv)}
     <section style="display:grid;gap:10px"><div class="split-head"><h2>Splits</h2>
       <div class="seg" role="radiogroup" aria-label="Split unit">
         <label><input type="radio" name="smooth-unit" value="mi" ${unit === 'mi' ? 'checked' : ''}><span>mi</span></label>
@@ -2406,6 +2446,7 @@ document.addEventListener('click', async e => {
   else if (a === 'restore-cancel') { state.restore = null; renderSettingsData(); }
   else if (a === 'close-tool') closeTool();
   else if (a === 'smooth-latest') startSmooth(true);
+  else if (a === 'smooth-gpx') { $('smooth-gpx-file').value = ''; $('smooth-gpx-file').click(); }
   else if (a === 'smooth-log') logSmoothed();
   else if (a === 'token-save') saveToken();
   else if (a === 'strava-connect') stravaConnect();
@@ -2473,6 +2514,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'token-new') smooth.tokenDraft = e.target.value;
 });
 $('smooth-form').addEventListener('submit', e => { e.preventDefault(); startSmooth(false); });
+$('smooth-gpx-file').addEventListener('change', e => { const f = e.target.files[0]; if (f) startSmoothGpx(f); });
 $('tool-form').addEventListener('input', updateToolPreview);
 $('tool-sheet').addEventListener('close', () => { tool = null; });
 $('tool-sheet').addEventListener('click', e => { if (e.target === $('tool-sheet')) closeTool(); });

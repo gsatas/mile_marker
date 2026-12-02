@@ -199,7 +199,7 @@ function readJson(req) {
 /* Forwards the Smooth tab's requests to run_smooth. Only these routes pass through. */
 const SMOOTH_ROUTES = [
   ['GET', /^\/healthz$/],
-  ['POST', /^\/(preview|replace|restore|token|keep-local|undo-local)$/],
+  ['POST', /^\/(preview|preview-gpx|replace|restore|token|keep-local|undo-local)$/],
   ['POST', /^\/strava\/(connect|exchange|disconnect|post)$/],
   ['GET', /^\/jobs\/[A-Za-z0-9_-]{8,40}$/],
   ['GET', /^\/jobs\/[A-Za-z0-9_-]{8,40}\/(map|pace)\.png$/]
