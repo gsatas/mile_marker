@@ -466,8 +466,7 @@ details.token-box[open] > summary { margin-bottom: 4px; }
   <div id="v-stats" class="runstats" hidden></div>
   <div id="v-smooth" class="smooth" hidden>
     <h1>Smooth a run</h1>
-    <p class="muted">Preview your latest run, or paste a Smashrun run link. The smoother fetches the run, keeps a backup, and shows its corrected distance and splits. Previewing never changes Smashrun. Replacing a run needs the passphrase.</p>
-    <p class="muted small">To see how someone else’s run smooths, choose GPX file (for example one exported from Strava). It’s a preview only: nothing is saved or posted anywhere.</p>
+    <p class="muted">Previewing never changes Smashrun.</p>
     <div id="smooth-health"></div>
     <form class="smooth-form" id="smooth-form" novalidate>
       <label class="field"><span>Smashrun link or activity ID</span><input id="smooth-link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://smashrun.com/you/run/47383521"></label>
@@ -1969,7 +1968,7 @@ function gpxPoints(text, fileName) {
     if (Number.isFinite(cv)) anyCad = true;
     t.push((ms - t0) / 1000); lat.push(Math.round(la * 1e7) / 1e7); lon.push(Math.round(lo * 1e7) / 1e7); cad.push(Number.isFinite(cv) ? cv : null);
   }
-  if (t.length < 30) throw new Error('That file doesn’t have a timed GPS track to smooth. Route files without times can’t be smoothed.');
+  if (t.length < 30) throw new Error('That file has no timestamps, so it can’t be smoothed.');
   const trk = child(doc, 'trk'), named = trk && Array.from(trk.children).find(e => e.localName === 'name');
   return { name: (named && named.textContent.trim()) || fileName.replace(/\.[^.]+$/, ''), start: localIso(new Date(t0)), t, lat, lon, cad: anyCad ? cad : null };
 }
@@ -2327,7 +2326,7 @@ function renderSmooth() {
       <div><span class="label">Smoothed</span><strong class="hero">${show(d.new_m)}</strong></div>
       <div><span class="label">Change</span><strong>${change < 0 ? '−' : '+'}${Math.abs(pct).toFixed(1)}%</strong><span class="muted small">${change < 0 ? '−' : '+'}${Math.abs(conv(change)).toFixed(2)} ${unit}</span></div>
     </div>
-    <p class="small muted">${esc(notes.join(' · '))}.${r.gpx ? ' From a GPX file: a preview only, and nothing was kept.' : ` Original saved as ${esc(r.backup)}.`}</p>
+    <p class="small muted">${esc(notes.join(' · '))}.${r.gpx ? '' : ` Original saved as ${esc(r.backup)}.`}</p>
     <div class="actions"><button class="btn" type="button" data-action="smooth-copy" data-value="${conv(d.new_m).toFixed(2)}">Copy ${conv(d.new_m).toFixed(2)} ${unit}</button></div>
     ${wb}
     ${r.gpx ? '' : stravaSection(r, m => `${conv(m).toFixed(2)} ${unit}`, !wb.includes('id="smooth-pass"'))}
