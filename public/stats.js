@@ -1270,13 +1270,15 @@
   /* Values every `step` metres for the charts. Pace is averaged over 200 m of moving time,
      so single GPS jumps don't spike it. */
   function sampled(s) {
-    const steps = 300, step = s.total / steps, half = 100, rows = [];
+    const steps = 300, step = s.total / steps, half = 100, rows = [], flat = flatOf(s);
     for (let k = 0; k <= steps; k++) {
       const x = k * step, a = Math.max(0, x - half), b = Math.min(s.total, x + half);
       const secs = timeAt(s, b) - timeAt(s, a);
       const i0 = at(s.d, a), i1 = Math.max(i0, at(s.d, b));
+      const fm = flat && b - a > 50 ? flatAt(flat, b) - flatAt(flat, a) : 0;
       rows.push({
         x, pace: b - a > 50 && secs > 0 ? secs / dist(b - a) : null,
+        gap: fm > 50 && secs > 0 ? secs / dist(fm) : null,
         elev: s.elev ? interp(s, s.elev, x) : null,
         cad: s.cad ? mean(s.cad, i0, i1) : null,
         hr: s.hr ? mean(s.hr, i0, i1) : null
@@ -1303,10 +1305,11 @@
      them, the dot on the route and the readout above. */
   let cursorHooks = [];
   function setCursor(x) { cursorHooks.forEach(f => f(x)); }
-  function drawTrack(host, rows, { key, fmt, invert, color, total, clip, scale = 1, steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500], height = 150 }) {
+  /* under: a second series drawn faintly behind the main one, on the same scale. */
+  function drawTrack(host, rows, { key, under, fmt, invert, color, total, clip, scale = 1, steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500], height = 150 }) {
     const width = Math.max(260, host.clientWidth || 600);
     const m = { l: 46, r: 10, t: 10, b: 22 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
-    const vals = rows.map(r => r[key]).filter(v => v != null);
+    const vals = rows.flatMap(r => [r[key], under ? r[under] : null]).filter(v => v != null);
     if (!vals.length) { host.innerHTML = ''; return; }
     let lo = clip ? pct(vals, 0.03) : Math.min(...vals), hi = clip ? pct(vals, 0.97) : Math.max(...vals);
     const padY = Math.max((hi - lo) * 0.12, clip ? 10 : 2);
@@ -1319,9 +1322,9 @@
       svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${esc(fmt(v))}</text>`;
     });
     for (let u = 0; u * unitLen <= total + 1; u += stepX) svg += `<text x="${X(u * unitLen)}" y="${height - 5}" text-anchor="middle">${one(u)}</text>`;
-    let d = '', pen = false;
-    rows.forEach(r => { const v = r[key]; if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(r.x).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; });
-    svg += `<path d="${d}" fill="none" stroke="var(${color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const line = k => { let d = '', pen = false; rows.forEach(r => { const v = r[k]; if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(r.x).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; }); return d; };
+    if (under) svg += `<path d="${line(under)}" fill="none" stroke="var(${color})" stroke-opacity=".35" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    svg += `<path d="${line(key)}" fill="none" stroke="var(${color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/><circle class="cdot" r="4" fill="var(${color})" stroke="var(--bg)" stroke-width="2" visibility="hidden"/></svg>`;
     host.innerHTML = svg;
     const cross = host.querySelector('.cross'), dot = host.querySelector('.cdot');
@@ -1519,7 +1522,7 @@
     ].filter(Boolean) : [];
     let lag = readLag(), hrGap = s ? hrGapPoints(s, lag) : [];
     const charts = [
-      { key: 'pace', title: 'Pace', alt: `Pace over the run, minutes per ${st.unit}`, color: '--c-run', invert: true, clip: true, steps: [15, 30, 60, 120, 300], fmt: v => fmtPace(v) },
+      { key: 'pace', under: s && flatOf(s) ? 'gap' : null, title: 'Pace', alt: `Pace over the run, minutes per ${st.unit}`, color: '--c-run', invert: true, clip: true, steps: [15, 30, 60, 120, 300], fmt: v => fmtPace(v) },
       { key: 'elev', title: `Elevation (${st.unit === 'km' ? 'm' : 'ft'})`, alt: 'Elevation over the run', color: '--c-long', scale: st.unit === 'km' ? 1 : 1 / FT, fmt: v => fmtElev(v) },
       { key: 'cad', title: 'Cadence (steps/min)', alt: 'Cadence over the run', color: '--c-tempo', clip: true, scale: 2, fmt: v => String(Math.round(v * 2)) },
       { key: 'hr', title: 'Heart rate (bpm)', alt: 'Heart rate over the run', color: '--danger', clip: true, fmt: v => String(Math.round(v)) }
@@ -1550,7 +1553,7 @@
           ${fastest && splits.length > 1 ? `<p class="muted small">Highlighted: fastest ${esc(st.unit)}.${hasGap ? ' GAP: grade-adjusted pace, the flat pace for the same effort (Minetti 2002).' : ''}</p>` : ''}</section>
       </div>
       <section class="run-tracks"><div class="readout" id="run-readout" aria-live="off">Hover or touch a chart to see each point.</div>
-        ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div></div>`).join('')}
+        ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div>${c.under ? `<div class="chart-key"><span style="--k:var(${c.color})"><i></i>Pace</span><span style="--k:var(${c.color})"><i style="opacity:.35"></i>Adjusted for hills</span></div>` : ''}</div>`).join('')}
         <p class="muted small">Distance along the run in ${esc(st.unit)}. Pace is averaged over 200 m of moving time; pauses are left out.</p></section>
       ${hrGap.length > 4 ? `<section class="chart-card" id="hrgap-card"><div class="split-head"><h2>Heart rate and hill-adjusted pace</h2>
         <div class="seg" role="radiogroup" aria-label="Heart rate shifted for lag">${LAGS.map(v => `<label><input type="radio" name="hr-lag" value="${v}" ${v === lag ? 'checked' : ''}><span>${v ? `+${v} s` : 'No shift'}</span></label>`).join('')}</div></div>
@@ -1579,7 +1582,7 @@
     cursorHooks.push(x => {
       if (x == null) { readout.textContent = 'Hover or touch a chart to see each point.'; return; }
       const r = rows[Math.round((x / s.total) * (rows.length - 1))];
-      readout.textContent = [`${two(dist(x))} ${st.unit}`, clock(timeAt(s, x)), r.pace != null ? `${fmtPace(r.pace)}/${st.unit}` : '',
+      readout.textContent = [`${two(dist(x))} ${st.unit}`, clock(timeAt(s, x)), r.pace != null ? `${fmtPace(r.pace)}/${st.unit}` : '', r.gap != null ? `GAP ${fmtPace(r.gap)}` : '',
         r.elev != null ? `${fmtElev(r.elev)} ${st.unit === 'km' ? 'm' : 'ft'}` : '', r.cad != null ? `${Math.round(r.cad * 2)} spm` : '', r.hr != null ? `${Math.round(r.hr)} bpm` : ''].filter(Boolean).join(' · ');
     });
   }
