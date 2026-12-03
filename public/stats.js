@@ -472,11 +472,11 @@
     attachTip(host, width, pts.map(p => ({ x: X(p.r.date), p })), ({ p }) => {
       const wx = [p.x.temp_f != null ? fmtTemp((p.x.temp_f - 32) * 5 / 9) : '', p.x.dew_f != null ? `dew point ${fmtTemp((p.x.dew_f - 32) * 5 / 9)}` : ''].filter(Boolean).join(', ');
       return `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${M.tip(p.pace)}<br>
-        Ran ${fmtPace(perUnit(p.x.gap_s_per_km))}/${esc(st.unit)} adjusted for hills${p.x.steady_hr ? `, at ${Math.round(p.x.steady_hr)} bpm after warming up` : ''}${wx ? `<br>${esc(wx)}${p.x.warm ? ' · warm' : ''}` : ''}<br>Last 5 runs: ${M.avg(p.avg)}`;
+        Ran ${fmtPace(perUnit(p.x.gap_s_per_km))}/${esc(st.unit)} GAP${p.x.steady_hr ? `, at ${Math.round(p.x.steady_hr)} bpm after warming up` : ''}${wx ? `<br>${esc(wx)}${p.x.warm ? ' · warm' : ''}` : ''}<br>Last 5 runs: ${M.avg(p.avg)}`;
     }, ({ p }) => { location.hash = `runs/${p.r.id}`; });
   }
 
-  /* Each run's steady part: heart rate against hill-adjusted pace, over faint curves of equal
+  /* Each run's steady part: heart rate against GAP, over faint curves of equal
      efficiency factor, so a run that moves along a curve changed speed, not fitness. Older runs
      are fainter. */
   function drawEfMap(host, list, easyMax) {
@@ -489,7 +489,7 @@
     const fast = Math.floor((Math.min(...g) - 20) / stepX) * stepX, slow = Math.ceil((Math.max(...g) + 20) / stepX) * stepX;
     const lo = Math.floor((Math.min(...h) - 4) / 5) * 5, hi = Math.ceil((Math.max(...h) + 4) / 5) * 5;
     const X = v => m.l + ((slow - v) / (slow - fast)) * pw, Y = v => m.t + ph - ((v - lo) / (hi - lo)) * ph;
-    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Heart rate against hill-adjusted pace for each run's steady part">`;
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Heart rate against GAP (grade-adjusted pace) for each run's steady part">`;
     const stepY = hi - lo > 40 ? 10 : 5;
     for (let v = lo; v <= hi; v += stepY) svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
     for (let v = fast; v <= slow; v += stepX) svg += `<text x="${X(v)}" y="${height - 6}" text-anchor="middle">${fmtPace(v)}</text>`;
@@ -510,7 +510,7 @@
       const op = (0.25 + 0.75 * i / n).toFixed(2), cx = X(p.gap).toFixed(1), cy = Y(p.hr).toFixed(1);
       const dot = p.r.is_race ? `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--bg)" stroke="var(--c-race)" stroke-opacity="${op}" stroke-width="2.5"/>`
         : `<circle cx="${cx}" cy="${cy}" r="5" fill="${p.x.warm ? 'var(--warn)' : 'var(--c-run)'}" fill-opacity="${op}" stroke="var(--bg)" stroke-width="1.5"/>`;
-      svg += `<a href="#runs/${p.r.id}" data-i="${i}" aria-label="${esc(`${runDay(p.r.date)}: ${fmtPace(p.gap)} per ${st.unit} adjusted for hills at ${Math.round(p.hr)} bpm. Open this run`)}">${dot}</a>`;
+      svg += `<a href="#runs/${p.r.id}" data-i="${i}" aria-label="${esc(`${runDay(p.r.date)}: ${fmtPace(p.gap)} per ${st.unit} GAP at ${Math.round(p.hr)} bpm. Open this run`)}">${dot}</a>`;
     });
     svg += `<circle class="cdot" r="7.5" fill="none" stroke="var(--fg)" stroke-width="2" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
@@ -524,7 +524,7 @@
       if (!best || bd > 28 * 28) return hide();
       shown = best; host.style.cursor = 'pointer';
       ring.setAttribute('cx', X(best.gap)); ring.setAttribute('cy', Y(best.hr)); ring.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<b>${esc(runDay(best.r.date))}${best.r.is_race ? ' · Race' : ''}</b>${fmtPace(best.gap)}/${esc(st.unit)} adjusted for hills at ${Math.round(best.hr)} bpm<br>Efficiency ${best.x.efficiency.toFixed(2)} · ${two(dist(best.r.distance_m))} ${esc(st.unit)}<br><span class="tip-hint">${e.pointerType === 'mouse' ? 'Click' : 'Tap again'} to open</span>`;
+      tip.innerHTML = `<b>${esc(runDay(best.r.date))}${best.r.is_race ? ' · Race' : ''}</b>${fmtPace(best.gap)}/${esc(st.unit)} GAP at ${Math.round(best.hr)} bpm<br>Efficiency ${best.x.efficiency.toFixed(2)} · ${two(dist(best.r.distance_m))} ${esc(st.unit)}<br><span class="tip-hint">${e.pointerType === 'mouse' ? 'Click' : 'Tap again'} to open</span>`;
       tip.hidden = false;
       const cx = X(best.gap) / k, tw = tip.offsetWidth;
       tip.style.left = `${Math.max(0, Math.min(box.width - tw, cx > box.width / 2 ? cx - tw - 12 : cx + 12))}px`;
@@ -650,7 +650,7 @@
         <div class="scroll"><table><thead><tr><th>Date</th><th class="n">Time</th><th class="n">Pace</th><th class="n">Avg HR</th><th class="n">HR at end</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
     };
     const ref = t.ref_hr;
-    const loopTable = loops.length ? `<h3 class="small-h">Full loops</h3><div class="scroll"><table><thead><tr><th>Date</th><th class="n wide">Distance</th><th class="n">Time</th><th class="n" title="Pace adjusted for hills">Adj.</th><th class="n">Avg HR</th>${ref ? `<th class="n">At ${ref} bpm</th>` : ''}</tr></thead><tbody>${loops.slice(0, 8).map(({ r, x }) =>
+    const loopTable = loops.length ? `<h3 class="small-h">Full loops</h3><div class="scroll"><table><thead><tr><th>Date</th><th class="n wide">Distance</th><th class="n">Time</th><th class="n" title="Grade-adjusted pace: the flat pace for the same effort">GAP</th><th class="n">Avg HR</th>${ref ? `<th class="n">At ${ref} bpm</th>` : ''}</tr></thead><tbody>${loops.slice(0, 8).map(({ r, x }) =>
       `<tr><td class="nw"><a href="#runs/${r.id}">${esc(runDay(r.date))}</a></td><td class="n wide">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td><td class="n">${fmtPace(perUnit(x.gap_s_per_km))}</td><td class="n">${hr(x.hr_avg)}</td>${ref ? `<td class="n">${fmtPace(perUnit(x.pace_at_ref_s_per_km))}</td>` : ''}</tr>`).join('')}</tbody></table></div>
       <p class="muted small">The whole run, including getting to and from the loop.</p>` : '';
     const hh = efforts.harlem_hill, hhBest = hh && Math.min(...hh.map(o => o.e.secs));
@@ -698,17 +698,17 @@
     const est = range.shown.filter(r => (trOf(r.id) || {}).trimp_est).length;
     return `${long}
       ${fold('refpace', `Pace at ${ref} bpm`, latestRef ? `Latest ${fmtPace(perUnit(latestRef))}/${esc(st.unit)}` : '', `${range.select}
-        <p class="muted">Each run’s pace adjusted for hills, scaled to ${ref} bpm, your typical easy heart rate lately. Faster is higher, and means fitter. From the part after the first 10 minutes; runs need 15 minutes more with heart rate.</p>
+        <p class="muted">Each run’s GAP (grade-adjusted pace), scaled to ${ref} bpm, your typical easy heart rate lately. Faster is higher, and means fitter. From the part after the first 10 minutes; runs need 15 minutes more with heart rate.</p>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
         ${withRef.length ? '<div class="chart" id="stats-refpace"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
         <p class="muted small">Heat raises heart rate at the same effort, so warm runs read slower. They’re marked, not corrected.</p>`)}
       ${fold('ef', 'Efficiency factor', latestEf ? `Latest ${latestEf.toFixed(2)}` : '', `${range.select}
-        <p class="muted">Each run’s speed adjusted for hills, in metres a minute, divided by its heart rate: how far each heartbeat carries you. Higher means fitter. From the part after the first 10 minutes, like pace at ${ref} bpm, but it needs no resting heart rate or reference. Other apps may use yards a minute, which reads about 9% higher.</p>
+        <p class="muted">Each run’s grade-adjusted speed, in metres a minute, divided by its heart rate: how far each heartbeat carries you. Higher means fitter. From the part after the first 10 minutes, like pace at ${ref} bpm, but it needs no resting heart rate or reference. Other apps may use yards a minute, which reads about 9% higher.</p>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
         ${withEf.length ? '<div class="chart" id="stats-ef"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
         <p class="muted small">Compare runs of a similar kind: a steady easy run and a race, or a hot day and a cool one, aren’t like for like.</p>`)}
       ${fold('efmap', 'Heart rate and pace by run', withMap.length ? `${plural(withMap.length, 'run')}` : '', `${range.select}
-        <p class="muted">One dot for each run: its heart rate against its pace adjusted for hills, both from the part after the first 10 minutes. The dotted curves are equal efficiency factor, so a run further along the same curve was faster, not fitter, and a run below and right of the others was more efficient. Older runs are fainter.</p>
+        <p class="muted">One dot for each run: its heart rate against its GAP (grade-adjusted pace: the flat pace for the same effort), both from the part after the first 10 minutes. The dotted curves are equal efficiency factor, so a run further along the same curve was faster, not fitter, and a run below and right of the others was more efficient. Older runs are fainter.</p>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span></div>
         ${withMap.length ? '<div class="chart" id="stats-efmap"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}`)}
       ${fold('fitness', 'Fitness, fatigue and form', `Fitness ${Math.round(nowRow[2])} · form ${Math.round(nowRow[2] - nowRow[3]) < 0 ? '−' : ''}${Math.abs(Math.round(nowRow[2] - nowRow[3]))}`, `${range.select}
@@ -1390,7 +1390,7 @@
       pts.forEach(p => { const d = (X(p.gap) - px) ** 2 + (Y(p.hr) - py) ** 2; if (d < bd) { bd = d; best = p; } });
       if (!best || bd > 30 * 30) return hide();
       ring.setAttribute('cx', X(best.gap)); ring.setAttribute('cy', Y(best.hr)); ring.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<b>${two(dist(best.x))} ${esc(st.unit)} in</b>${fmtPace(best.gap)}/${esc(st.unit)} adjusted for hills<br>${Math.round(best.hr)} bpm`;
+      tip.innerHTML = `<b>${two(dist(best.x))} ${esc(st.unit)} in</b>${fmtPace(best.gap)}/${esc(st.unit)} GAP<br>${Math.round(best.hr)} bpm`;
       tip.hidden = false;
       const cx = X(best.gap) / k, tw = tip.offsetWidth;
       tip.style.left = `${Math.max(0, Math.min(box.width - tw, cx > box.width / 2 ? cx - tw - 12 : cx + 12))}px`;
@@ -1519,7 +1519,7 @@
     const sp = x && x.spike;
     const trLine = x ? [
       x.pace_at_ref_s_per_km != null && ref ? `Pace at ${ref} bpm: <b>${fmtPace(perUnit(x.pace_at_ref_s_per_km))}/${esc(st.unit)}</b>${x.warm ? ' (a warm run, so slower than it would be)' : ''}` : '',
-      x.efficiency != null ? `Efficiency factor: <b>${x.efficiency.toFixed(2)}</b> <span class="muted">(hill-adjusted metres a minute per heartbeat, after the first 10 minutes; higher is fitter)</span>` : '',
+      x.efficiency != null ? `Efficiency factor: <b>${x.efficiency.toFixed(2)}</b> <span class="muted">(grade-adjusted metres a minute per heartbeat, after the first 10 minutes; higher is fitter)</span>` : '',
       x.decoupling_pct != null ? `Decoupling: <b>${one(x.decoupling_pct)}%</b> <span class="muted">(how much pace per heartbeat dropped from the first half to the second; under 5% is steady)</span>` : '',
       x.zones_s && st.training.settings.easy_max ? (() => { const z = x.zones_s, tot = z[0] + z[1] + z[2]; return tot ? `Intensity: <b>${Math.round(z[0] / tot * 100)}% easy</b> · ${Math.round(z[1] / tot * 100)}% moderate · ${Math.round(z[2] / tot * 100)}% hard` : ''; })() : '',
       ...(x.segments || []).map(e => { const sg = st.training.segments[e.seg]; return sg ? `${esc(sg.name)} ${sg.dir === 'up' ? 'climb' : 'descent'}: <b>${clock(e.secs)}</b>${e.hr_avg != null ? ` at ${Math.round(e.hr_avg)} bpm` : ''}` : ''; }),
@@ -1541,7 +1541,7 @@
         <div class="stat"><span class="label">Moving time</span><strong>${clock(dur)}</strong></div>
         <div class="stat"><span class="label">Pace</span><strong>${fmtPace(paceOf(dur, distM))}<small> /${esc(st.unit)}</small></strong></div>
         <div class="stat"><span class="label">Climb</span><strong>${a.elevationGain != null ? fmtElev(a.elevationGain) : '–'}<small> ${st.unit === 'km' ? 'm' : 'ft'}</small></strong></div>
-        ${gapRun != null ? `<div class="stat"><span class="label">Adjusted for hills</span><strong>${fmtPace(gapRun)}<small> /${esc(st.unit)}</small></strong></div>` : ''}
+        ${gapRun != null ? `<div class="stat"><span class="label">GAP</span><strong>${fmtPace(gapRun)}<small> /${esc(st.unit)}</small></strong></div>` : ''}
         ${cadAvg ? `<div class="stat"><span class="label">Cadence</span><strong>${cadAvg}<small> spm</small></strong></div>` : ''}
         ${x && x.hr_avg != null ? `<div class="stat"><span class="label">Heart rate</span><strong>${Math.round(x.hr_avg)}<small> bpm</small></strong></div>` : ''}
         ${x && x.trimp != null ? `<div class="stat"><span class="label">Load${x.trimp_est ? ' (est.)' : ''}</span><strong>${Math.round(x.trimp)}</strong></div>` : ''}
@@ -1554,17 +1554,17 @@
         <section class="chart-card"><h2>Route</h2><div class="chart route" id="run-route"></div>
           <div class="chart-key"><span style="--k:var(--good)"><i class="bar dot"></i>Start</span><span style="--k:var(--primary)"><i class="bar dot"></i>Finish</span><span>Numbers: each ${esc(st.unit)}</span></div></section>
         <section class="chart-card"><h2>Splits</h2>
-          <div class="scroll split-table"><table><thead><tr><th>${esc(st.unit)}</th><th class="n">Time</th><th class="n">Pace</th>${hasGap ? '<th class="n" title="Pace adjusted for hills: the flat pace for the same effort">Adj.</th>' : ''}<th class="n">Elev</th></tr></thead><tbody>${splitRows}</tbody></table></div>
-          ${fastest && splits.length > 1 ? `<p class="muted small">Highlighted: fastest ${esc(st.unit)}.${hasGap ? ' Adj.: pace adjusted for hills, the flat pace for the same effort (Minetti 2002).' : ''}</p>` : ''}</section>
+          <div class="scroll split-table"><table><thead><tr><th>${esc(st.unit)}</th><th class="n">Time</th><th class="n">Pace</th>${hasGap ? '<th class="n" title="Grade-adjusted pace: the flat pace for the same effort">GAP</th>' : ''}<th class="n">Elev</th></tr></thead><tbody>${splitRows}</tbody></table></div>
+          ${fastest && splits.length > 1 ? `<p class="muted small">Highlighted: fastest ${esc(st.unit)}.${hasGap ? ' GAP: grade-adjusted pace, the flat pace for the same effort (Minetti 2002).' : ''}</p>` : ''}</section>
       </div>
       <section class="run-tracks"><div class="readout" id="run-readout" aria-live="off">Hover or touch a chart to see each point.</div>
-        ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div>${c.under ? `<div class="chart-key"><label class="check" style="--k:var(${c.color});align-items:center"><input type="checkbox" id="adj-toggle" ${c.showUnder ? 'checked' : ''}><i style="opacity:.35"></i><span>Pace adjusted for hills</span></label></div>` : ''}</div>`).join('')}
+        ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div>${c.under ? `<div class="chart-key"><label class="check" style="--k:var(${c.color});align-items:center"><input type="checkbox" id="adj-toggle" ${c.showUnder ? 'checked' : ''}><i style="opacity:.35"></i><span>GAP</span></label></div>` : ''}</div>`).join('')}
         <p class="muted small">Distance along the run in ${esc(st.unit)}. Pace is averaged over 200 m of moving time; pauses are left out.</p></section>
-      ${hrGap.length > 4 ? `<section class="chart-card" id="hrgap-card"><div class="split-head"><h2>Heart rate and hill-adjusted pace</h2>
+      ${hrGap.length > 4 ? `<section class="chart-card" id="hrgap-card"><div class="split-head"><h2>Heart rate and GAP</h2>
         <div class="seg" role="radiogroup" aria-label="Heart rate shifted for lag">${LAGS.map(v => `<label><input type="radio" name="hr-lag" value="${v}" ${v === lag ? 'checked' : ''}><span>${v ? `+${v} s` : 'No shift'}</span></label>`).join('')}</div></div>
-        <div class="chart" id="run-hrgap" data-alt="Heart rate against hill-adjusted pace for each 200 m of the run"></div>
+        <div class="chart" id="run-hrgap" data-alt="Heart rate against GAP (grade-adjusted pace) for each 200 m of the run"></div>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot" style="opacity:.25"></i>Start</span><span style="--k:var(--c-run)"><i class="bar dot"></i>Finish</span></div>
-        <p class="muted small">One dot for each 200 m: its pace adjusted for hills against your average heart rate over it. Faster is to the right. Later dots are brighter. If they sit higher at the same pace, that’s drift: the same speed costing more heartbeats late in the run. Heart rate lags effort by about half a minute, so short surges and walks show up a dot late; +30 s or +60 s pairs each stretch with your heart rate that much later, which lines them up.</p></section>` : ''}`
+        <p class="muted small">One dot for each 200 m: its GAP against your average heart rate over it. Faster is to the right. Later dots are brighter. If they sit higher at the same pace, that’s drift: the same speed costing more heartbeats late in the run. Heart rate lags effort by about half a minute, so short surges and walks show up a dot late; +30 s or +60 s pairs each stretch with your heart rate that much later, which lines them up.</p></section>` : ''}`
       : '<p class="muted">This run has no recorded track, so there are no splits or charts.</p>'}
       ${trLine.length ? `<section class="notables run-training"><h2 class="small-h">Training</h2><ul>${trLine.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}
       <p class="back-bottom">${back}</p>`;
@@ -1593,7 +1593,7 @@
     cursorHooks.push(x => {
       if (x == null) { readout.textContent = 'Hover or touch a chart to see each point.'; return; }
       const r = rows[Math.round((x / s.total) * (rows.length - 1))];
-      readout.textContent = [`${two(dist(x))} ${st.unit}`, clock(timeAt(s, x)), r.pace != null ? `${fmtPace(r.pace)}/${st.unit}` : '', r.gap != null && adj && adj.checked ? `${fmtPace(r.gap)} adjusted for hills` : '',
+      readout.textContent = [`${two(dist(x))} ${st.unit}`, clock(timeAt(s, x)), r.pace != null ? `${fmtPace(r.pace)}/${st.unit}` : '', r.gap != null && adj && adj.checked ? `GAP ${fmtPace(r.gap)}` : '',
         r.elev != null ? `${fmtElev(r.elev)} ${st.unit === 'km' ? 'm' : 'ft'}` : '', r.cad != null ? `${Math.round(r.cad * 2)} spm` : '', r.hr != null ? `${Math.round(r.hr)} bpm` : ''].filter(Boolean).join(' · ');
     });
   }
