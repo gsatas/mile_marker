@@ -650,7 +650,7 @@
         <div class="scroll"><table><thead><tr><th>Date</th><th class="n">Time</th><th class="n">Pace</th><th class="n">Avg HR</th><th class="n">HR at end</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
     };
     const ref = t.ref_hr;
-    const loopTable = loops.length ? `<h3 class="small-h">Full loops</h3><div class="scroll"><table><thead><tr><th>Date</th><th class="n wide">Distance</th><th class="n">Time</th><th class="n">GAP</th><th class="n">Avg HR</th>${ref ? `<th class="n">At ${ref} bpm</th>` : ''}</tr></thead><tbody>${loops.slice(0, 8).map(({ r, x }) =>
+    const loopTable = loops.length ? `<h3 class="small-h">Full loops</h3><div class="scroll"><table><thead><tr><th>Date</th><th class="n wide">Distance</th><th class="n">Time</th><th class="n" title="Pace adjusted for hills">Adj.</th><th class="n">Avg HR</th>${ref ? `<th class="n">At ${ref} bpm</th>` : ''}</tr></thead><tbody>${loops.slice(0, 8).map(({ r, x }) =>
       `<tr><td class="nw"><a href="#runs/${r.id}">${esc(runDay(r.date))}</a></td><td class="n wide">${two(dist(r.distance_m))}</td><td class="n">${clock(r.duration_s)}</td><td class="n">${fmtPace(perUnit(x.gap_s_per_km))}</td><td class="n">${hr(x.hr_avg)}</td>${ref ? `<td class="n">${fmtPace(perUnit(x.pace_at_ref_s_per_km))}</td>` : ''}</tr>`).join('')}</tbody></table></div>
       <p class="muted small">The whole run, including getting to and from the loop.</p>` : '';
     const hh = efforts.harlem_hill, hhBest = hh && Math.min(...hh.map(o => o.e.secs));
@@ -1275,10 +1275,12 @@
       const x = k * step, a = Math.max(0, x - half), b = Math.min(s.total, x + half);
       const secs = timeAt(s, b) - timeAt(s, a);
       const i0 = at(s.d, a), i1 = Math.max(i0, at(s.d, b));
-      const fm = flat && b - a > 50 ? flatAt(flat, b) - flatAt(flat, a) : 0;
+      /* The hill-adjusted pace over 400 m: grade turns small elevation wobbles into big pace swings. */
+      const ga = Math.max(0, x - 2 * half), gb = Math.min(s.total, x + 2 * half), gsecs = timeAt(s, gb) - timeAt(s, ga);
+      const fm = flat && gb - ga > 50 ? flatAt(flat, gb) - flatAt(flat, ga) : 0;
       rows.push({
         x, pace: b - a > 50 && secs > 0 ? secs / dist(b - a) : null,
-        gap: fm > 50 && secs > 0 ? secs / dist(fm) : null,
+        gap: fm > 50 && gsecs > 0 ? gsecs / dist(fm) : null,
         elev: s.elev ? interp(s, s.elev, x) : null,
         cad: s.cad ? mean(s.cad, i0, i1) : null,
         hr: s.hr ? mean(s.hr, i0, i1) : null
@@ -1306,10 +1308,10 @@
   let cursorHooks = [];
   function setCursor(x) { cursorHooks.forEach(f => f(x)); }
   /* under: a second series drawn faintly behind the main one, on the same scale. */
-  function drawTrack(host, rows, { key, under, fmt, invert, color, total, clip, scale = 1, steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500], height = 150 }) {
+  function drawTrack(host, rows, { key, under, showUnder = true, fmt, invert, color, total, clip, scale = 1, steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500], height = 150 }) {
     const width = Math.max(260, host.clientWidth || 600);
     const m = { l: 46, r: 10, t: 10, b: 22 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
-    const vals = rows.flatMap(r => [r[key], under ? r[under] : null]).filter(v => v != null);
+    const vals = rows.flatMap(r => [r[key], under && showUnder ? r[under] : null]).filter(v => v != null);
     if (!vals.length) { host.innerHTML = ''; return; }
     let lo = clip ? pct(vals, 0.03) : Math.min(...vals), hi = clip ? pct(vals, 0.97) : Math.max(...vals);
     const padY = Math.max((hi - lo) * 0.12, clip ? 10 : 2);
@@ -1323,17 +1325,18 @@
     });
     for (let u = 0; u * unitLen <= total + 1; u += stepX) svg += `<text x="${X(u * unitLen)}" y="${height - 5}" text-anchor="middle">${one(u)}</text>`;
     const line = k => { let d = '', pen = false; rows.forEach(r => { const v = r[k]; if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(r.x).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; }); return d; };
-    if (under) svg += `<path d="${line(under)}" fill="none" stroke="var(${color})" stroke-opacity=".35" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (under && showUnder) svg += `<path d="${line(under)}" fill="none" stroke="var(${color})" stroke-opacity=".35" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     svg += `<path d="${line(key)}" fill="none" stroke="var(${color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" visibility="hidden"/><circle class="cdot" r="4" fill="var(${color})" stroke="var(--bg)" stroke-width="2" visibility="hidden"/></svg>`;
     host.innerHTML = svg;
     const cross = host.querySelector('.cross'), dot = host.querySelector('.cdot');
-    cursorHooks.push(x => {
+    cursorHooks = cursorHooks.filter(f => f.host !== host);   /* redrawn: drop this chart's old hook */
+    cursorHooks.push(Object.assign(x => {
       if (x == null) { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); return; }
       const px = X(x), r = rows[Math.round((x / total) * (rows.length - 1))];
       cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('visibility', 'visible');
       if (r && r[key] != null) { dot.setAttribute('cx', px); dot.setAttribute('cy', Y(r[key])); dot.setAttribute('visibility', 'visible'); } else dot.setAttribute('visibility', 'hidden');
-    });
+    }, { host }));
     const move = e => {
       const box = host.getBoundingClientRect(), px = (e.clientX - box.left) * (width / box.width);
       setCursor(Math.max(0, Math.min(total, ((px - m.l) / pw) * total)));
@@ -1345,6 +1348,8 @@
      brighten at the same pace are drift (fatigue, heat). */
   /* lag: seconds of moving time to look ahead for the heart rate, since it trails effort. */
   const LAG_KEY = 'mile-marker-hr-lag', LAGS = [0, 30, 60];
+  const ADJ_KEY = 'mile-marker-show-adjusted';
+  function readAdj() { try { return localStorage.getItem(ADJ_KEY) !== '0'; } catch (e) { return true; } }
   function readLag() { try { const v = Number(localStorage.getItem(LAG_KEY)); return LAGS.includes(v) ? v : 0; } catch (e) { return 0; } }
   function hrGapPoints(s, lag = 0) {
     const flat = flatOf(s);
@@ -1522,7 +1527,7 @@
     ].filter(Boolean) : [];
     let lag = readLag(), hrGap = s ? hrGapPoints(s, lag) : [];
     const charts = [
-      { key: 'pace', under: s && flatOf(s) ? 'gap' : null, title: 'Pace', alt: `Pace over the run, minutes per ${st.unit}`, color: '--c-run', invert: true, clip: true, steps: [15, 30, 60, 120, 300], fmt: v => fmtPace(v) },
+      { key: 'pace', under: s && flatOf(s) ? 'gap' : null, showUnder: readAdj(), title: 'Pace', alt: `Pace over the run, minutes per ${st.unit}`, color: '--c-run', invert: true, clip: true, steps: [15, 30, 60, 120, 300], fmt: v => fmtPace(v) },
       { key: 'elev', title: `Elevation (${st.unit === 'km' ? 'm' : 'ft'})`, alt: 'Elevation over the run', color: '--c-long', scale: st.unit === 'km' ? 1 : 1 / FT, fmt: v => fmtElev(v) },
       { key: 'cad', title: 'Cadence (steps/min)', alt: 'Cadence over the run', color: '--c-tempo', clip: true, scale: 2, fmt: v => String(Math.round(v * 2)) },
       { key: 'hr', title: 'Heart rate (bpm)', alt: 'Heart rate over the run', color: '--danger', clip: true, fmt: v => String(Math.round(v)) }
@@ -1549,15 +1554,15 @@
         <section class="chart-card"><h2>Route</h2><div class="chart route" id="run-route"></div>
           <div class="chart-key"><span style="--k:var(--good)"><i class="bar dot"></i>Start</span><span style="--k:var(--primary)"><i class="bar dot"></i>Finish</span><span>Numbers: each ${esc(st.unit)}</span></div></section>
         <section class="chart-card"><h2>Splits</h2>
-          <div class="scroll split-table"><table><thead><tr><th>${esc(st.unit)}</th><th class="n">Time</th><th class="n">Pace</th>${hasGap ? '<th class="n" title="Grade-adjusted pace: the flat pace for the same effort">GAP</th>' : ''}<th class="n">Elev</th></tr></thead><tbody>${splitRows}</tbody></table></div>
-          ${fastest && splits.length > 1 ? `<p class="muted small">Highlighted: fastest ${esc(st.unit)}.${hasGap ? ' GAP: grade-adjusted pace, the flat pace for the same effort (Minetti 2002).' : ''}</p>` : ''}</section>
+          <div class="scroll split-table"><table><thead><tr><th>${esc(st.unit)}</th><th class="n">Time</th><th class="n">Pace</th>${hasGap ? '<th class="n" title="Pace adjusted for hills: the flat pace for the same effort">Adj.</th>' : ''}<th class="n">Elev</th></tr></thead><tbody>${splitRows}</tbody></table></div>
+          ${fastest && splits.length > 1 ? `<p class="muted small">Highlighted: fastest ${esc(st.unit)}.${hasGap ? ' Adj.: pace adjusted for hills, the flat pace for the same effort (Minetti 2002).' : ''}</p>` : ''}</section>
       </div>
       <section class="run-tracks"><div class="readout" id="run-readout" aria-live="off">Hover or touch a chart to see each point.</div>
-        ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div>${c.under ? `<div class="chart-key"><span style="--k:var(${c.color})"><i></i>Pace</span><span style="--k:var(${c.color})"><i style="opacity:.35"></i>Adjusted for hills</span></div>` : ''}</div>`).join('')}
+        ${charts.map(c => `<div class="chart-card"><h2 class="small-h">${esc(c.title)}</h2><div class="chart" id="run-${c.key}" data-alt="${esc(c.alt)}"></div>${c.under ? `<div class="chart-key"><label class="check" style="--k:var(${c.color});align-items:center"><input type="checkbox" id="adj-toggle" ${c.showUnder ? 'checked' : ''}><i style="opacity:.35"></i><span>Pace adjusted for hills</span></label></div>` : ''}</div>`).join('')}
         <p class="muted small">Distance along the run in ${esc(st.unit)}. Pace is averaged over 200 m of moving time; pauses are left out.</p></section>
       ${hrGap.length > 4 ? `<section class="chart-card" id="hrgap-card"><div class="split-head"><h2>Heart rate and hill-adjusted pace</h2>
         <div class="seg" role="radiogroup" aria-label="Heart rate shifted for lag">${LAGS.map(v => `<label><input type="radio" name="hr-lag" value="${v}" ${v === lag ? 'checked' : ''}><span>${v ? `+${v} s` : 'No shift'}</span></label>`).join('')}</div></div>
-        <div class="chart" id="run-hrgap" data-alt="Heart rate against grade-adjusted pace for each 200 m of the run"></div>
+        <div class="chart" id="run-hrgap" data-alt="Heart rate against hill-adjusted pace for each 200 m of the run"></div>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot" style="opacity:.25"></i>Start</span><span style="--k:var(--c-run)"><i class="bar dot"></i>Finish</span></div>
         <p class="muted small">One dot for each 200 m: its pace adjusted for hills against your average heart rate over it. Faster is to the right. Later dots are brighter. If they sit higher at the same pace, that’s drift: the same speed costing more heartbeats late in the run. Heart rate lags effort by about half a minute, so short surges and walks show up a dot late; +30 s or +60 s pairs each stretch with your heart rate that much later, which lines them up.</p></section>` : ''}`
       : '<p class="muted">This run has no recorded track, so there are no splits or charts.</p>'}
@@ -1568,6 +1573,12 @@
     const rows = sampled(s);
     drawRoute(document.getElementById('run-route'), s, splits);
     charts.forEach(c => drawTrack(document.getElementById(`run-${c.key}`), rows, { ...c, total: s.total }));
+    const adj = document.getElementById('adj-toggle');
+    if (adj) adj.addEventListener('change', () => {
+      try { localStorage.setItem(ADJ_KEY, adj.checked ? '1' : '0'); } catch (err) { /* per-device convenience only */ }
+      const c = charts.find(x => x.key === 'pace'), host = document.getElementById('run-pace');
+      drawTrack(host, rows, { ...c, showUnder: adj.checked, total: s.total });
+    });
     const easyMax = st.training && st.training.settings && st.training.settings.easy_max;
     if (hrGap.length > 4) {
       drawHrGap(document.getElementById('run-hrgap'), hrGap, easyMax);
@@ -1582,7 +1593,7 @@
     cursorHooks.push(x => {
       if (x == null) { readout.textContent = 'Hover or touch a chart to see each point.'; return; }
       const r = rows[Math.round((x / s.total) * (rows.length - 1))];
-      readout.textContent = [`${two(dist(x))} ${st.unit}`, clock(timeAt(s, x)), r.pace != null ? `${fmtPace(r.pace)}/${st.unit}` : '', r.gap != null ? `GAP ${fmtPace(r.gap)}` : '',
+      readout.textContent = [`${two(dist(x))} ${st.unit}`, clock(timeAt(s, x)), r.pace != null ? `${fmtPace(r.pace)}/${st.unit}` : '', r.gap != null && adj && adj.checked ? `${fmtPace(r.gap)} adjusted for hills` : '',
         r.elev != null ? `${fmtElev(r.elev)} ${st.unit === 'km' ? 'm' : 'ft'}` : '', r.cad != null ? `${Math.round(r.cad * 2)} spm` : '', r.hr != null ? `${Math.round(r.hr)} bpm` : ''].filter(Boolean).join(' · ');
     });
   }
