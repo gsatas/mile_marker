@@ -419,6 +419,9 @@ details.numbers .scroll { margin-top: 10px; }
 .faster { color: var(--good); } .slower { color: var(--warn); }
 .write-box { display: grid; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .write-box .field { max-width: 360px; }
+.trim-row { display: flex; gap: 12px; }
+.trim-row .field { flex: 1; min-width: 0; max-width: 160px; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); text-decoration: underline; cursor: pointer; }
 .write-done { color: var(--good); font-weight: 600; }
 .token-box ol { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
 .token-box code { font: 600 15px var(--mono); }
@@ -1943,7 +1946,7 @@ async function startSmooth(latest) {
 }
 async function sendPreview(path, body) {
   clearTimeout(smooth.timer); clearTimeout(smooth.wtimer);
-  smooth.error = ''; smooth.job = { status: 'queued' }; smooth.write = null; smooth.writeError = ''; smooth.local = null; smooth.localError = ''; smooth.force = false; smooth.target = null; smooth.logged = null; clearTimeout(smooth.sTimer); smooth.sPost = null; smooth.sPostError = '';
+  smooth.error = ''; smooth.job = { status: 'queued' }; smooth.write = null; smooth.writeError = ''; smooth.local = null; smooth.localError = ''; smooth.force = false; smooth.target = null; smooth.logged = null; clearTimeout(smooth.sTimer); smooth.sPost = null; smooth.sPostError = ''; smooth.trimError = ''; smooth.trimBusy = false;
   renderSmooth();
   try { smooth.job = await smoothFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); pollSmooth(); }
   catch (e) { smooth.job = null; smooth.error = e.message; }
@@ -2035,7 +2038,7 @@ function writeBox(r, show) {
   if (w && w.status === 'done') {
     const x = w.result, moved = x.new_id && x.new_id !== x.old_id ? ` It now has activity ID ${esc(x.new_id)}.` : '';
     if (x.action === 'replace') return `<section class="write-box"><h2>Change on Smashrun</h2>
-      <p class="write-done">Replaced. Smashrun now has the smoothed run, ${show(x.distance_m)}.</p>
+      <p class="write-done">Replaced. Smashrun now has the smoothed run${r.trim && r.trim.trimmed ? ', trimmed' : ''}, ${show(x.distance_m)}.</p>
       ${moved || Math.abs(x.distance_m - 5000) < 60 ? `<p class="small">${esc(moved.trim())}${Math.abs(x.distance_m - 5000) < 60 ? ' Smashrun may round a run this close to 5K to exactly 5.00 km.' : ''}</p>` : ''}
       ${x.is_race ? '<p class="notice">This run was a race. Smashrun clears the race flag on upload, so flag it as a race again on the Smashrun website.</p>' : ''}
       ${notes(x.validations)}${err}${pass}${restoreBtn(x.new_id || x.old_id)}</section>`;
@@ -2056,8 +2059,8 @@ function writeBox(r, show) {
     ${failed}</section>`;
   }
   return `<section class="write-box"><h2>Change on Smashrun</h2>
-    ${used ? '' : `<p class="small">Replace deletes run ${esc(r.activity_id)} on Smashrun and uploads the smoothed version, ${show(r.distance.new_m)}. Your notes stay. The original is saved on the server, and you can restore it from here afterwards.${r.is_race ? ' Smashrun clears the race flag on upload, so you’ll need to flag it as a race again.' : ''}</p>`}
-    ${r.restorable ? `<p class="small">This run was written by the smoother. Restore puts the original recording back.</p>` : ''}
+    ${used ? '' : `<p class="small">Replace deletes run ${esc(r.activity_id)} on Smashrun and uploads the smoothed version${r.trim && r.trim.trimmed ? `, trimmed to start at ${esc(timeOfDay(r.trim.start))}` : ''}, ${show(r.distance.new_m)}. Your notes stay. The original is saved on the server, and you can restore it from here afterwards.${r.is_race ? ' Smashrun clears the race flag on upload, so you’ll need to flag it as a race again.' : ''}</p>`}
+    ${r.restorable ? `<p class="small">This run was written by the smoother${r.trim && r.trim.from_original ? ', so this preview smooths the original recording again' : ''}. Restore puts the original recording back, untrimmed.</p>` : ''}
     ${!used && r.warnings.length ? `<label class="check"><input type="checkbox" id="smooth-force" ${smooth.force ? 'checked' : ''}><span>Replace anyway. It looks already processed (see above).</span></label>` : ''}
     ${!used && stravaReady() && !r.strava && !smooth.sPost ? `<label class="check"><input type="checkbox" id="smooth-also-strava" ${smooth.alsoStrava ? 'checked' : ''}><span>Also post the smoothed run to Strava</span></label>` : ''}
     ${failed}${err}${pass}
@@ -2221,14 +2224,15 @@ function pollStravaPost() {
 function stravaSection(r, show, needPass) {
   if (!stravaReady()) return stravaState() && stravaState().configured ? '<p class="small muted">To post runs to Strava, connect it in <a href="#settings">Settings</a>.</p>' : '';
   const p = smooth.sPost, done = p && p.status === 'done' ? p.result : null;
-  const posted = done ? { link: done.link, duplicate: done.duplicate } : r.strava;
+  const w0 = smooth.write, retrim = !!(r.strava && r.trim && r.trim.trimmed && w0 && w0.kind === 'replace' && w0.status === 'done');
+  const posted = done ? { link: done.link, duplicate: done.duplicate } : retrim ? null : r.strava;
   let body;
   if (posted) body = `<p class="write-done">On Strava${done && done.duplicate ? ' already (Strava had a run at this time)' : ''}. <a href="${esc(posted.link)}" target="_blank" rel="noopener">Open on Strava</a></p>`;
   else if (p && (p.status === 'queued' || p.status === 'running')) body = `<p class="muted">${esc(p.step || 'Waiting to start')}…</p>`;
   else {
     const now = smashrunNow(r), w = smooth.write, replacing = w && w.kind === 'replace' && (w.status === 'queued' || w.status === 'running');
     if (replacing) return '';
-    body = `<p class="small">Posts the run as it is on Smashrun now: ${now.smoothed ? 'the smoothed version' : 'the original recording'}, ${show(now.distance_m)}.${now.smoothed ? '' : ' To post the smoothed run, replace it on Smashrun first, with “Also post” ticked.'} Strava can’t change a track afterwards, so each run is posted once.</p>
+    body = `${retrim ? `<p class="notice">Strava has the untrimmed run. <a href="${esc(r.strava.link)}" target="_blank" rel="noopener">Delete it on Strava</a> first, then post the trimmed one.</p>` : ''}<p class="small">Posts the run as it is on Smashrun now: ${now.smoothed ? 'the smoothed version' : 'the original recording'}, ${show(now.distance_m)}.${now.smoothed ? '' : ' To post the smoothed run, replace it on Smashrun first, with “Also post” ticked.'} Strava can’t change a track afterwards, so each run is posted once.</p>
       ${p && p.status === 'error' ? `<p class="form-error">${esc(capital(p.error))}</p>` : ''}${smooth.sPostError ? `<p class="form-error">${esc(smooth.sPostError)}</p>` : ''}
       ${needPass ? '<label class="field"><span>Passphrase</span><input id="strava-pass" type="password" autocomplete="current-password"></label>' : ''}
       <div class="actions"><button class="btn" type="button" data-action="strava-post" data-id="${esc(now.id)}" data-race="${r.is_race ? '1' : ''}">Post to Strava</button></div>`;
@@ -2288,6 +2292,58 @@ async function stravaReturn() {
   } catch (e) { smooth.sError = e.message; }
   smoothHealth();
 }
+/* Trimming the walk (warmup walk and drills, cooldown walk) off the run before it goes back to
+   Smashrun. The smoother suggests where steady running starts and stops; times are on the run's
+   clock from its first point. */
+const parseClock = v => {
+  const m = /^\s*(?:(\d+):)?(\d{1,3})(?::(\d{1,2}))?\s*$/.exec(v || '');
+  if (!m) return null;
+  return m[3] != null ? (Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3])) : (Number(m[1] || 0) * 60 + Number(m[2]));
+};
+const timeOfDay = iso => { const m = /T(\d{2}):(\d{2})/.exec(iso || ''); return m ? `${Number(m[1]) % 12 || 12}:${m[2]} ${Number(m[1]) < 12 ? 'AM' : 'PM'}` : ''; };
+function trimBox(r, show) {
+  const tr = r.trim;
+  if (!tr) return '';
+  const w = smooth.write, used = w && w.kind === 'replace';
+  const f = tr.detected, total = r.elapsed_s, by = { lap: ', moved to your watch’s lap', walking: '' };
+  const found = [f.start_by ? `${fmtClock(f.start_s)} of walking at the start${by[f.start_by]}` : '',
+    f.end_by ? `${fmtClock(total - f.end_s)} at the end${by[f.end_by]}` : ''].filter(Boolean);
+  const isFound = Math.abs(tr.start_s - f.start_s) < 1 && Math.abs(tr.end_s - f.end_s) < 1;
+  const none = tr.start_s < 1 && tr.end_s > total - 1;
+  const laps = (tr.laps || []).filter(x => x > 0 && x < total);
+  return `<section class="write-box" id="trim-box"><h2>Trim the walking</h2>
+    <p class="small">${found.length ? `Found ${esc(found.join(' and '))}.` : 'No walking found at the start or end.'} Only walking is trimmed; a jog before intervals is running and stays.</p>
+    ${used ? '' : `<div class="trim-row">
+      <label class="field"><span>Start at</span><input id="trim-start" type="text" inputmode="numeric" autocomplete="off" value="${esc(fmtClock(tr.start_s))}"></label>
+      <label class="field"><span>End at</span><input id="trim-end" type="text" inputmode="numeric" autocomplete="off" value="${esc(fmtClock(tr.end_s))}"></label>
+    </div>
+    ${laps.length ? `<p class="small muted">Watch laps at ${laps.map(x => `<button class="linkish" type="button" data-action="trim-lap" data-t="${x}">${esc(fmtClock(x))}</button>`).join(', ')}. Tap one to trim there.</p>` : ''}`}
+    ${smooth.trimError ? `<p class="form-error">${esc(smooth.trimError)}</p>` : ''}
+    <p class="small">${tr.trimmed ? `Keeps ${show(r.distance.new_m)} of ${show(tr.full_m)}, ${esc(fmtClock(r.moving_s))} moving, starting at ${esc(timeOfDay(tr.start))}.` : `Keeps the whole run, ${show(r.distance.new_m)}.`}</p>
+    ${tr.trimmed && r.strava ? '<p class="notice">This run is already on Strava, untrimmed. Strava can’t change a track, so after replacing, delete it on Strava and post it again from here.</p>' : ''}
+    ${used ? '' : `<div class="actions">${smooth.trimBusy ? '<span class="muted small">Trimming…</span>' : ''}
+      ${!isFound && found.length ? '<button class="btn" type="button" data-action="trim-found">Use what was found</button>' : ''}
+      ${none ? '' : '<button class="btn" type="button" data-action="trim-none">Don’t trim</button>'}</div>`}
+  </section>`;
+}
+async function setTrim(start, end) {
+  const j = smooth.job;
+  if (!j || !j.result || !j.result.trim) return;
+  smooth.trimError = '';
+  smooth.trimBusy = true;
+  renderSmooth();
+  try { smooth.job = await smoothFetch('trim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job: j.id, start_s: start, end_s: end }) }); }
+  catch (e) { smooth.trimError = e.message; }
+  smooth.trimBusy = false;
+  renderSmooth();
+}
+function trimInput() {
+  const r = smooth.job && smooth.job.result;
+  if (!r || !r.trim) return;
+  const a = parseClock($('trim-start').value), b = parseClock($('trim-end').value);
+  if (a == null || b == null) { smooth.trimError = 'Write times as minutes:seconds, like 10:09, or hours:minutes:seconds.'; return renderSmooth(); }
+  setTrim(a, Math.min(b, r.elapsed_s));
+}
 function renderSmooth() {
   const h = smooth.health;
   $('smooth-health').innerHTML = !h ? '' : h.down ? `<p class="notice">${esc(h.down)} Previews won’t work until it’s running.</p>`
@@ -2308,7 +2364,8 @@ function renderSmooth() {
   const unit = smooth.unit || (activePlan() && activePlan().unit === 'km' ? 'km' : 'mi');
   const conv = m => (unit === 'mi' ? m / MILE_M : m / 1000);
   const show = m => `${conv(m).toFixed(2)} <small class="muted">${unit}</small>`;
-  const change = d.new_m - d.smashrun_m, pct = d.smashrun_m ? (100 * change) / d.smashrun_m : 0;
+  const trimmed = !!(r.trim && r.trim.trimmed), smoothedFull = trimmed ? r.trim.full_m : d.new_m;
+  const change = smoothedFull - d.smashrun_m, pct = d.smashrun_m ? (100 * change) / d.smashrun_m : 0;
   /* The run's own local time, as Smashrun recorded it, whatever this device's timezone. */
   const st = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(r.start || '');
   const when = st ? `${fmtDay(st[1])}, ${Number(st[2]) % 12 || 12}:${st[3]} ${Number(st[2]) < 12 ? 'AM' : 'PM'}` : '';
@@ -2322,11 +2379,13 @@ function renderSmooth() {
     ${r.warnings.length ? `<ul class="issues warn">${r.warnings.map(w => `<li><span>${esc(capital(w))}</span></li>`).join('')}</ul>` : ''}
     <div class="facts">
       <div><span class="label">${r.gpx ? 'Recorded' : 'On Smashrun now'}</span><strong>${show(d.smashrun_m)}</strong></div>
-      <div><span class="label">Smoothed</span><strong class="hero">${show(d.new_m)}</strong></div>
+      <div><span class="label">Smoothed</span><strong class="${trimmed ? '' : 'hero'}">${show(smoothedFull)}</strong></div>
       <div><span class="label">Change</span><strong>${change < 0 ? '−' : '+'}${Math.abs(pct).toFixed(1)}%</strong><span class="muted small">${change < 0 ? '−' : '+'}${Math.abs(conv(change)).toFixed(2)} ${unit}</span></div>
+      ${trimmed ? `<div><span class="label">Trimmed</span><strong class="hero">${show(d.new_m)}</strong></div>` : ''}
     </div>
     <p class="small muted">${esc(notes.join(' · '))}.${r.gpx ? '' : ` Original saved as ${esc(r.backup)}.`}</p>
     <div class="actions"><button class="btn" type="button" data-action="smooth-copy" data-value="${conv(d.new_m).toFixed(2)}">Copy ${conv(d.new_m).toFixed(2)} ${unit}</button></div>
+    ${r.gpx ? '' : trimBox(r, show)}
     ${wb}
     ${r.gpx ? '' : stravaSection(r, m => `${conv(m).toFixed(2)} ${unit}`, !wb.includes('id="smooth-pass"'))}
     ${r.gpx ? '' : logBox(r, unit, conv)}
@@ -2446,6 +2505,12 @@ document.addEventListener('click', async e => {
   else if (a === 'smooth-latest') startSmooth(true);
   else if (a === 'smooth-gpx') { $('smooth-gpx-file').value = ''; $('smooth-gpx-file').click(); }
   else if (a === 'smooth-log') logSmoothed();
+  else if (a === 'trim-found') { const f = smooth.job.result.trim.detected; setTrim(f.start_s, f.end_s); }
+  else if (a === 'trim-none') setTrim(0, smooth.job.result.elapsed_s);
+  else if (a === 'trim-lap') {
+    const r = smooth.job.result, x = Number(el.dataset.t);
+    if (x < r.elapsed_s / 2) setTrim(x, r.trim.end_s); else setTrim(r.trim.start_s, x);
+  }
   else if (a === 'token-save') saveToken();
   else if (a === 'strava-connect') stravaConnect();
   else if (a === 'strava-disconnect') stravaDisconnect();
@@ -2528,6 +2593,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'progress-plan') { state.progressId = e.target.value; renderProgress(); }
   if (e.target.name === 'smooth-unit') { smooth.unit = e.target.value; renderSmooth(); }
   if (e.target.id === 'smooth-force') smooth.force = e.target.checked;
+  if (e.target.id === 'trim-start' || e.target.id === 'trim-end') trimInput();
   if (e.target.id === 'smooth-also-strava') smooth.alsoStrava = e.target.checked;
   if (e.target.id === 'smooth-target') { smooth.target = e.target.value; renderSmooth(); }
   if (e.target.id === 'smooth-add-type') smooth.addType = e.target.value;
