@@ -1013,7 +1013,10 @@ function stampHtml(w, st, unit) {
 function logDetail(w) {
   const parts = [];
   if (w.status === 'done' && w.log_notes) parts.push(`<p class="notes">${esc(w.log_notes)}</p>`);
-  if (w.smashrun_url && /^https:\/\//i.test(w.smashrun_url)) parts.push(`<p class="small"><a href="${esc(w.smashrun_url)}" target="_blank" rel="noopener">Open in Smashrun</a></p>`);
+  if (w.smashrun_url && /^https:\/\//i.test(w.smashrun_url)) {
+    const id = runIdIn(w.smashrun_url);
+    parts.push(`<p class="small">${id ? `<a href="#runs/${id}">Open in Mile Marker</a> · ` : ''}<a href="${esc(w.smashrun_url)}" target="_blank" rel="noopener">Open in Smashrun</a></p>`);
+  }
   return parts.join('');
 }
 function bibHtml(w, plan, today) {
@@ -2384,7 +2387,7 @@ function renderSmooth() {
       ${trimmed ? `<div><span class="label">Trimmed</span><strong class="hero">${show(d.new_m)}</strong></div>` : ''}
     </div>
     <p class="small muted">${esc(notes.join(' · '))}.${r.gpx ? '' : ` Original saved as ${esc(r.backup)}.`}</p>
-    <div class="actions"><button class="btn" type="button" data-action="smooth-copy" data-value="${conv(d.new_m).toFixed(2)}">Copy ${conv(d.new_m).toFixed(2)} ${unit}</button></div>
+    <div class="actions"><button class="btn" type="button" data-action="smooth-copy" data-value="${conv(d.new_m).toFixed(2)}">Copy ${conv(d.new_m).toFixed(2)} ${unit}</button>${r.gpx ? '' : `<a class="btn" href="#runs/${esc(smashrunNow(r).id)}">Open in Mile Marker</a>`}</div>
     ${r.gpx ? '' : trimBox(r, show)}
     ${wb}
     ${r.gpx ? '' : stravaSection(r, m => `${conv(m).toFixed(2)} ${unit}`, !wb.includes('id="smooth-pass"'))}

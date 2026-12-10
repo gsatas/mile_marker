@@ -180,6 +180,7 @@
       } else if (job.result) {
         st.syncNote = syncSummary(job.result);
         details.clear();
+        if (st.runId) loadRun(st.runId);   // a run page waiting on this sync
         st.ach = null; loadAch();
         st.training = null; loadTraining();
         if (job.result.earned && job.result.earned.length) showEarned(job.result.earned);
@@ -1491,7 +1492,14 @@
     const entry = details.get(id);
     const back = backLink('#runs', 'All runs');
     if (!entry || entry.loading) { root.innerHTML = `${back}<p class="muted">Loading the run…</p>`; return; }
-    if (entry.error) { root.innerHTML = `${back}<p class="notice" role="alert">${esc(entry.error)}</p>`; return; }
+    if (entry.error) {
+      /* A run newer than the last sync (today's, say): offer the sync right here. */
+      const busy = st.sync && (st.sync.status === 'queued' || st.sync.status === 'running');
+      const notCopied = /local copy/i.test(entry.error);
+      root.innerHTML = `${back}<p class="notice" role="alert">${esc(notCopied ? 'This run isn’t in the copy on the server yet.' : entry.error)}</p>
+        ${notCopied ? `<div class="actions"><button class="btn primary" type="button" data-stats="sync" ${busy ? 'disabled' : ''}>${busy ? 'Syncing…' : 'Sync now'}</button></div>${st.syncError ? `<p class="form-error">${esc(st.syncError)}</p>` : ''}` : ''}`;
+      return;
+    }
     const a = entry.activity, s = seriesOf(a), sum = row || null;
     const start = a.startDateTimeLocal || '', date = start.slice(0, 10);
     const timeOfDay = start.length > 15 ? new Date(`2000-01-01T${start.slice(11, 16)}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
