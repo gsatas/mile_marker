@@ -1215,7 +1215,8 @@ function weeklySeries(plan, today) {
   return out;
 }
 function summarize(plan, today) {
-  const scheduled = list(plan).filter(w => w.type !== 'rest' && w.plan_week != null && !w.excluded);
+  /* Runs only: cross-training and strength sessions aren't counted, the same set the miles cover. */
+  const scheduled = list(plan).filter(w => !NO_MILEAGE.has(w.type) && w.plan_week != null && !w.excluded);
   const upcomingRuns = scheduled.filter(w => statusOf(w, today) === 'planned');
   const all = list(plan);
   const dueNow = w => w.scheduled_date < today || (w.scheduled_date === today && w.status !== 'planned');
