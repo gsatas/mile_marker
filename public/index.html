@@ -242,7 +242,7 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width:
 /* Progress */
 .progress { display: grid; gap: 28px; }
 .progress-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; }
-.progress-head h1 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; }
+.progress-head h2 { font: 800 clamp(30px, 6vw, 42px)/1.05 var(--display); text-transform: uppercase; }
 .progress-head select { width: auto; max-width: 100%; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 14px 20px; }
 .stat { display: grid; gap: 2px; align-content: start; }
@@ -250,9 +250,9 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width:
 .stat-unit { font-size: .4em; font-weight: 700; color: var(--muted); }
 @media (max-width: 559px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .charts { display: grid; gap: 28px 32px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 900px) { .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .chart-card.full { grid-column: 1 / -1; } }
+@media (min-width: 700px) { .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .chart-card.full { grid-column: 1 / -1; } }
 .chart-card { display: grid; gap: 6px; min-width: 0; align-content: start; }
-.fold { grid-column: 1 / -1; min-width: 0; }
+.fold { grid-column: 1 / -1; min-width: 0; } .fold.half { grid-column: auto; }
 .notables ul { margin: 4px 0 0; padding-left: 1.2em; display: grid; gap: 2px; } .notables details summary { cursor: pointer; margin-top: 4px; }
 .fold > .chart-card > .range-pick { justify-self: start; }
 .fold > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
@@ -370,6 +370,12 @@ details.numbers .scroll { margin-top: 10px; }
 .ach-runs { list-style: none; margin: 0; padding: 0; display: grid; max-width: 640px; }
 .ach-runs li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .ach-runs li .tag { margin-left: auto; }
+.ach-slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); width: 100%; max-width: 640px; }
+.ach-block:has(> .ach-slots) { grid-template-columns: minmax(0, 1fr); }
+.ach-slots li { display: grid; min-height: 56px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); place-items: center; text-align: center; }
+.ach-slots li.got { border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); background: var(--surface); place-items: stretch; }
+.ach-slots a { display: grid; align-content: center; border-radius: 5px; color: var(--fg); text-decoration: none; } .ach-slots a:hover { background: var(--sunk); }
+.ach-slots a strong { color: var(--accent); }
 .ach-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .ach-chip { padding: 6px 12px; border-radius: 999px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--fg); text-decoration: none; font-weight: 600; font-size: 14px; }
 /* Shoes (#stats/shoes, a summary on Stats and a picker on each run) */
@@ -441,7 +447,6 @@ details.token-box[open] > summary { margin-bottom: 4px; }
     <div class="top-right">
       <nav class="tabs" aria-label="Views">
         <a href="#training" data-nav="training">Training</a>
-        <a href="#progress" data-nav="progress">Progress</a>
         <a href="#stats" data-nav="stats">Stats</a>
         <a class="wide-tab" href="#runs" data-nav="runs">Runs</a>
         <a class="wide-tab" href="#achievements" data-nav="achievements">Achievements</a>
@@ -464,8 +469,8 @@ details.token-box[open] > summary { margin-bottom: 4px; }
   <div id="v-training" class="training">
     <div id="v-today"><p class="muted">Loading your plan…</p></div>
     <section id="v-calendar" class="training-cal" aria-label="Calendar"></section>
+    <section id="v-progress" class="progress training-cal" aria-label="Progress"></section>
   </div>
-  <div id="v-progress" class="progress" hidden></div>
   <div id="v-stats" class="runstats" hidden></div>
   <div id="v-smooth" class="smooth" hidden>
     <h1>Smooth a run</h1>
@@ -1323,12 +1328,9 @@ function endLabels(plannedKey, actualKey, unit) {
 const progressPlan = () => state.plans.find(p => p.id === state.progressId) || activePlan() || [...state.plans].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
 function renderProgress() {
   const el = $('v-progress');
-  if (el.hidden) return;
+  if ($('v-training').hidden) return;
   const plan = progressPlan();
-  if (!plan) {
-    el.innerHTML = state.ready ? `<div class="empty"><h1>No progress to show yet</h1><p>Import a plan and log a few runs. Your weekly distance, total distance, long runs and consistency will appear here.</p><div class="actions"><a class="btn primary" href="#import">Import a plan</a><a class="btn" href="#settings">Restore a backup</a></div></div>` : '<p class="muted">Loading your plan…</p>';
-    return;
-  }
+  if (!plan) { el.innerHTML = ''; return; }   // the top of the page says how to import one
   const today = localToday(), rows = weeklySeries(plan, today), s = summarize(plan, today), unit = plan.unit;
   const sorted = [...state.plans].sort((a, b) => (a.status === 'active' ? -1 : 0) - (b.status === 'active' ? -1 : 0) || String(b.created_at).localeCompare(String(a.created_at)));
   const gap = s.actualTotal - s.plannedDue;
@@ -1338,7 +1340,7 @@ function renderProgress() {
   const thisWeek = rows.find(r => r.current);
   const weekText = thisWeek ? `This week: ${num(thisWeek.actual)} of ${num(thisWeek.planned)} ${unit}.` : `${num(s.actualTotal)} of ${num(s.plannedTotal)} ${unit} in total.`;
   el.innerHTML = `
-    <div class="progress-head"><h1>Progress</h1>
+    <div class="progress-head"><h2>Progress</h2>
       ${state.plans.length > 1 ? `<label class="field" style="grid-auto-flow:column;align-items:center;gap:8px"><span class="small">Plan</span><select id="progress-plan">${sorted.map(p => `<option value="${esc(p.id)}" ${p.id === plan.id ? 'selected' : ''}>${esc(p.name)}${p.status === 'active' ? '' : ' (archived)'}</option>`).join('')}</select></label>` : `<p class="muted">${esc(plan.name)}</p>`}
     </div>
     <section>
@@ -1368,6 +1370,7 @@ function renderProgress() {
   drawChart($('chart-weekly'), { rows, kind: 'bars', unit, series: [{ ...P, key: 'planned' }, { ...R, key: 'actual' }] });
   drawChart($('chart-total'), { rows, kind: 'lines', unit, series: [{ ...P, key: 'cumPlanned', dash: true }, { ...R, key: 'cumActual' }], marks: [endLabels('cumPlanned', 'cumActual', unit)] });
   drawChart($('chart-long'), { rows, kind: 'lines', unit, series: [{ ...P, key: 'longPlanned', dash: true, bridge: true }, { ...R, key: 'longActual', dots: true, bridge: true }] });
+  if (state.scrollToProgress) { state.scrollToProgress = false; el.scrollIntoView({ block: 'start' }); }
 }
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderProgress, 150); });
@@ -1606,7 +1609,7 @@ function updateReplaceNote() {
   const plan = activePlan(), note = $('replace-note');
   if (!plan) { note.hidden = true; return; }
   note.hidden = false;
-  note.textContent = plan.is_sample ? 'Your plan will replace the example plan.' : `Your plan will replace ${plan.name} as the active plan. It stays saved with its logs under Progress.`;
+  note.textContent = plan.is_sample ? 'Your plan will replace the example plan.' : `Your plan will replace ${plan.name} as the active plan. It stays saved with its logs in Settings.`;
 }
 
 function confirmImport() {
@@ -2413,16 +2416,17 @@ function renderPlanViews() {
   renderSettingsData();
   updateReplaceNote();
 }
-const VIEWS = ['training', 'progress', 'stats', 'runs', 'achievements', 'smooth', 'settings', 'import'];
+const VIEWS = ['training', 'stats', 'runs', 'achievements', 'smooth', 'settings', 'import'];
 /* Runs and Achievements are tabs of their own, drawn by the Stats code. */
 const STATS_VIEWS = ['stats', 'runs', 'achievements'];
 const NARROW_NAV = matchMedia('(max-width: 979px)');
 function route() {
   let [v, ...rest] = (location.hash || '').replace('#', '').split('/');
   const sub = rest.join('/');
-  /* Old links: Today and Calendar are now one Training page. */
+  /* Old links: Today, Calendar and Progress are now one Training page. */
   const toCalendar = v === 'calendar';
-  if (v === 'today' || v === 'calendar') { v = 'training'; history.replaceState(history.state, '', '#training'); }
+  const toProgress = v === 'progress';
+  if (v === 'today' || v === 'calendar' || v === 'progress') { v = 'training'; history.replaceState(history.state, '', '#training'); }
   /* Old links: #stats/achievements[/<id>] and #stats/<run> */
   if (v === 'stats' && /^(achievements(\/|$)|\d+$)/.test(sub)) {
     const to = sub.startsWith('achievements') ? `#${sub}` : `#runs/${sub}`;
@@ -2442,8 +2446,9 @@ function route() {
   if (v === 'training') {
     renderToday(); renderCalendar();
     if (toCalendar) { state.scrollToCal = true; renderCalendar(); }
+    if (toProgress) state.scrollToProgress = true;
+    renderProgress();
   }
-  if (v === 'progress') renderProgress();
   if (v === 'settings') { renderSettingsData(); loadAbout(); }
   if (v === 'smooth' || v === 'settings') smoothHealth();
   if (window.MileStats) {
@@ -2499,7 +2504,7 @@ document.addEventListener('click', async e => {
   } else if (a === 'tool-shift' || a === 'tool-race') {
     closeSheet();
     openTool('shift', null, a === 'tool-race' ? { keepRace: false } : {});
-  } else if (a === 'progress-plan') { state.progressId = el.dataset.id; location.hash = '#progress'; renderProgress(); window.scrollTo(0, 0); }
+  } else if (a === 'progress-plan') { state.progressId = el.dataset.id; location.hash = '#progress'; }
   else if (a === 'activate-plan') activatePlan(el.dataset.id);
   else if (a === 'export-json') saveFile(`mile-marker-backup-${localToday()}.json`, backupJson());
   else if (a === 'export-csv') { const p = progressPlan(); if (p) saveFile(`${slug(p.name)}.csv`, planToCsv(p)); }

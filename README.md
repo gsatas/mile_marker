@@ -64,15 +64,15 @@ Phones copy the icon when you add the app, so after an icon change, remove it fr
 
 ## Move your data from the Claude version
 
-1. In the Claude version, open **Progress** and choose **Download backup (JSON)**.
-2. On your server's address, open **Progress** and choose **Restore from backup**.
+1. In the Claude version, open **Settings** and choose **Download backup (JSON)**.
+2. On your server's address, open **Settings** and choose **Restore from backup**.
 3. Check the details and confirm.
 
 After that, use one version only. They don't sync with each other.
 
 ## Back up your data
 
-Include the `data` folder in your server backups. You can copy it while the app is running because each file is replaced in one step. You can also download a backup from the **Progress** tab.
+Include the `data` folder in your server backups. You can copy it while the app is running because each file is replaced in one step. You can also download a backup from **Settings**.
 
 To restore from a copy of the folder, stop the app, put the `data` folder back and start the app again.
 

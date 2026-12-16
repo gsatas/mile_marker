@@ -41,7 +41,7 @@
     if (h === '#runs') return 'All runs';
     const sub = h.startsWith('#achievements/') ? h.slice(1) : h.startsWith('#runs/') ? h.slice(6) : h.replace(/^#stats\/?/, '');
     if (!h.startsWith('#stats') && !h.startsWith('#achievements/') && !h.startsWith('#runs/'))
-      return { '#training': 'Training', '#progress': 'Progress', '#smooth': 'Smooth', '#settings': 'Settings' }[h] || 'Back';
+      return { '#training': 'Training', '#smooth': 'Smooth', '#settings': 'Settings' }[h] || 'Back';
     if (!sub) return 'Stats';
     if (sub === 'shoes') return 'Shoes';
     const achM = /^achievements\/([\w-]{1,64})$/.exec(sub);
@@ -299,6 +299,36 @@
       if (best && (!touch || before === best)) open(best);
     };
   }
+  /* The tooltip for charts with a dot per run on two axes: picks the nearest dot in both directions,
+     rings it (.cdot), and opens its run on a click, or on a second tap. Items are { x, y, p: { r } }. */
+  function attachDotTip(host, width, items, html) {
+    const tip = host.querySelector('.tip'), ring = host.querySelector('.cdot');
+    const open = it => { location.hash = `runs/${it.p.r.id}`; };
+    let shown = null;
+    const hide = () => { tip.hidden = true; ring.setAttribute('visibility', 'hidden'); shown = null; host.style.cursor = ''; };
+    const show = e => {
+      const box = host.getBoundingClientRect(), k = width / box.width, px = (e.clientX - box.left) * k, py = (e.clientY - box.top) * k;
+      let best = null, bd = Infinity;
+      items.forEach(it => { const d = (it.x - px) ** 2 + (it.y - py) ** 2; if (d < bd) { bd = d; best = it; } });
+      if (!best || bd > 28 * 28) return hide();
+      shown = best; host.style.cursor = 'pointer';
+      ring.setAttribute('cx', best.x); ring.setAttribute('cy', best.y); ring.setAttribute('visibility', 'visible');
+      tip.innerHTML = `${html(best)}<br><span class="tip-hint">${e.pointerType === 'mouse' ? 'Click' : 'Tap again'} to open</span>`;
+      tip.hidden = false;
+      const cx = best.x / k, tw = tip.offsetWidth;
+      tip.style.left = `${Math.max(0, Math.min(box.width - tw, cx > box.width / 2 ? cx - tw - 12 : cx + 12))}px`;
+      tip.style.top = '8px';
+    };
+    host.onpointermove = e => { if (e.pointerType === 'mouse') show(e); };
+    host.onpointerleave = e => { if (e.pointerType === 'mouse') hide(); };
+    host.onclick = e => {
+      e.preventDefault();
+      const link = e.target.closest('a[data-i]');
+      if (link && e.detail === 0) return open(items[Number(link.dataset.i)]);   // keyboard: Enter on a dot
+      const before = shown; show(e);
+      if (shown && (before === shown || matchMedia('(hover: hover)').matches)) open(shown);
+    };
+  }
   function drawWeekly(host, rows) {
     const width = Math.max(260, host.clientWidth || 600), height = 220;
     const m = { l: 34, r: 8, t: 22, b: 24 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
@@ -360,6 +390,33 @@
       `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${two(dist(p.r.distance_m))} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>Last 5 runs: ${fmtPace(p.avg)}/${esc(st.unit)}${notablesOf(p.r.id).length ? `<br>${notableText(notablesOf(p.r.id)[0], p.r.date)}` : ''}`,
       ({ p }) => { location.hash = `runs/${p.r.id}`; });
   }
+  /* Each run's pace against its distance, faster higher. Older runs are fainter. */
+  function drawPaceDist(host, list) {
+    const width = Math.max(260, host.clientWidth || 600), height = 240;
+    const m = { l: 44, r: 12, t: 14, b: 26 }, pw = width - m.l - m.r, ph = height - m.t - m.b;
+    const pts = list.filter(r => paceOf(r.duration_s, r.distance_m) != null).sort((a, b) => a.start.localeCompare(b.start))
+      .map((r, i, all) => ({ r, d: dist(r.distance_m), pace: paceOf(r.duration_s, r.distance_m), op: all.length > 1 ? (0.25 + 0.75 * i / (all.length - 1)).toFixed(2) : 1 }))
+      .sort((a, b) => (a.r.is_race ? 1 : 0) - (b.r.is_race ? 1 : 0));   // races last, so runs don't cover them
+    const paces = pts.map(p => p.pace), far = Math.max(...pts.map(p => p.d)), right = far * 1.04, { step } = niceScale(far);
+    const lo = Math.floor((Math.min(...paces) - 15) / 30) * 30, hi = Math.ceil((Math.max(...paces) + 15) / 30) * 30;
+    const X = d => m.l + (d / right) * pw, Y = p => m.t + ((p - lo) / (hi - lo)) * ph;
+    const stepY = (hi - lo) / 30 > 8 ? 60 : 30;
+    let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Pace of each run against its distance, in minutes per ${esc(st.unit)} and ${esc(st.unit)}">`;
+    for (let p = Math.ceil(lo / stepY) * stepY; p <= hi; p += stepY) {
+      svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(p) + 4}" text-anchor="end">${fmtPace(p)}</text>`;
+    }
+    for (let k = 0; k * step <= right; k++) svg += `<text x="${X(k * step)}" y="${height - 6}" text-anchor="middle">${one(k * step)}${k ? '' : ` ${esc(st.unit)}`}</text>`;
+    pts.forEach((p, i) => {
+      const cx = X(p.d).toFixed(1), cy = Y(p.pace).toFixed(1);
+      const dot = p.r.is_race ? `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--bg)" stroke="var(--c-race)" stroke-width="2.5"/>`
+        : `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--c-run)" fill-opacity="${p.op}" stroke="var(--bg)" stroke-width="1.5"/>`;
+      svg += `<a href="#runs/${p.r.id}" data-i="${i}" aria-label="${esc(`${runDay(p.r.date)}, ${two(p.d)} ${st.unit} at ${fmtPace(p.pace)}. Open this run`)}">${dot}</a>`;
+    });
+    svg += `<circle class="cdot" r="7.5" fill="none" stroke="var(--fg)" stroke-width="2" visibility="hidden"/></svg><div class="tip" hidden></div>`;
+    host.innerHTML = svg;
+    attachDotTip(host, width, pts.map(p => ({ x: X(p.d), y: Y(p.pace), p })), ({ p }) =>
+      `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${two(p.d)} ${esc(st.unit)} at ${fmtPace(p.pace)}/${esc(st.unit)}<br>${clock(p.r.duration_s)}`);
+  }
   /* Date ticks along the bottom: years over long spans, months over a season, otherwise days.
      Never closer than ~60px. day0/day1 are UTC ms. */
   function dateTicks(day0, day1, X, width, height, m) {
@@ -418,14 +475,11 @@
       .map(r => ({ r, sp: (trOf(r.id) || {}).spike })).filter(o => o.sp && o.sp.level)
       .sort((a, b) => b.r.start.localeCompare(a.r.start)).slice(0, 4);
     const body = L
-      ? `<p>Longest run in the last 30 days: <b>${two(dist(L.longest_m))} ${esc(st.unit)}</b>, <a href="#runs/${L.id}">${esc(runDay(L.date))}</a>.
-          Keep your next runs under <b>${two(dist(L.cap_m))} ${esc(st.unit)}</b>, 10% more.</p>
-        <p class="muted small">On ${esc(fmtDate(L.until, { month: 'short', day: 'numeric' }))} that run leaves the 30 days, and the ceiling follows the longest run still in them.</p>`
-      : '<p>No runs in the last 30 days, so there’s nothing to measure the next one against. Start short and build back up.</p>';
-    const spikes = recent.length ? `<p class="small">Over 10% in the last 60 days: ${recent.map(({ r, sp }) =>
-      `<a href="#runs/${r.id}">${esc(runDay(r.date, null))}</a> ${pctOver(sp.ratio)} <span class="muted">(${esc(SPIKE_WORD[sp.level])})</span>`).join(' · ')}</p>` : '';
-    return fold('long', 'Long-run check', L ? `Next runs under ${two(dist(L.cap_m))} ${esc(st.unit)}` : 'No runs in 30 days', `${body}${spikes}
-      <p class="muted small">In a study of 5,200 runners, a run more than 10% longer than their longest in the 30 days before raised the risk of an overuse injury; how much the weekly total changed didn’t (Frandsen et al., BJSM 2025).</p>`);
+      ? `<p>Longest in the last 30 days: <b>${two(dist(L.longest_m))} ${esc(st.unit)}</b>, <a href="#runs/${L.id}">${esc(runDay(L.date))}</a>. Counts until ${esc(fmtDate(L.until, { month: 'short', day: 'numeric' }))}.</p>`
+      : '<p>Start short and build back up.</p>';
+    const spikes = recent.length ? `<p class="muted small">Recent runs over 10%: ${recent.map(({ r, sp }) =>
+      `<a href="#runs/${r.id}">${esc(runDay(r.date, null))}</a> ${pctOver(sp.ratio)}`).join(' · ')}</p>` : '';
+    return fold('long', 'Long-run check', L ? `Next runs under ${two(dist(L.cap_m))} ${esc(st.unit)}` : 'No runs in 30 days', `${body}${spikes}`);
   }
 
   /* A per-run measure over time, with a 5-run average: pace at the reference heart rate (lower
@@ -493,7 +547,8 @@
     let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="Heart rate against GAP (grade-adjusted pace) for each run's steady part">`;
     const stepY = hi - lo > 40 ? 10 : 5;
     for (let v = lo; v <= hi; v += stepY) svg += `<line x1="${m.l}" x2="${width - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
-    for (let v = fast; v <= slow; v += stepX) svg += `<text x="${X(v)}" y="${height - 6}" text-anchor="middle">${fmtPace(v)}</text>`;
+    const every = Math.max(1, Math.ceil(40 / (pw * stepX / (slow - fast))));   // labels at least 40px apart
+    for (let v = fast; v <= slow; v += stepX * every) svg += `<text x="${X(v)}" y="${height - 6}" text-anchor="middle">${fmtPace(v)}</text>`;
     /* EF = metres a minute ÷ bpm. Pace shown is seconds per unit, so metres a minute = unitM()·60/pace. */
     svg += `<clipPath id="efmap-clip"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath><g clip-path="url(#efmap-clip)">`;
     [0.7, 0.8, 0.9, 1.0, 1.1, 1.2].forEach(ef => {
@@ -515,31 +570,8 @@
     });
     svg += `<circle class="cdot" r="7.5" fill="none" stroke="var(--fg)" stroke-width="2" visibility="hidden"/></svg><div class="tip" hidden></div>`;
     host.innerHTML = svg;
-    const tip = host.querySelector('.tip'), ring = host.querySelector('.cdot');
-    let shown = null;
-    const hide = () => { tip.hidden = true; ring.setAttribute('visibility', 'hidden'); shown = null; host.style.cursor = ''; };
-    const show = e => {
-      const box = host.getBoundingClientRect(), k = width / box.width, px = (e.clientX - box.left) * k, py = (e.clientY - box.top) * k;
-      let best = null, bd = Infinity;
-      pts.forEach(p => { const d = (X(p.gap) - px) ** 2 + (Y(p.hr) - py) ** 2; if (d < bd) { bd = d; best = p; } });
-      if (!best || bd > 28 * 28) return hide();
-      shown = best; host.style.cursor = 'pointer';
-      ring.setAttribute('cx', X(best.gap)); ring.setAttribute('cy', Y(best.hr)); ring.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<b>${esc(runDay(best.r.date))}${best.r.is_race ? ' · Race' : ''}</b>${fmtPace(best.gap)}/${esc(st.unit)} GAP at ${Math.round(best.hr)} bpm<br>Efficiency ${best.x.efficiency.toFixed(2)} · ${two(dist(best.r.distance_m))} ${esc(st.unit)}<br><span class="tip-hint">${e.pointerType === 'mouse' ? 'Click' : 'Tap again'} to open</span>`;
-      tip.hidden = false;
-      const cx = X(best.gap) / k, tw = tip.offsetWidth;
-      tip.style.left = `${Math.max(0, Math.min(box.width - tw, cx > box.width / 2 ? cx - tw - 12 : cx + 12))}px`;
-      tip.style.top = '8px';
-    };
-    host.onpointermove = e => { if (e.pointerType === 'mouse') show(e); };
-    host.onpointerleave = e => { if (e.pointerType === 'mouse') hide(); };
-    host.onclick = e => {
-      e.preventDefault();
-      const link = e.target.closest('a[data-i]');
-      if (link && e.detail === 0) { location.hash = `runs/${pts[Number(link.dataset.i)].r.id}`; return; }   // keyboard: Enter on a dot
-      const before = shown; show(e);
-      if (shown && (before === shown || matchMedia('(hover: hover)').matches)) location.hash = `runs/${shown.r.id}`;
-    };
+    attachDotTip(host, width, pts.map(p => ({ x: X(p.gap), y: Y(p.hr), p })), ({ p }) =>
+      `<b>${esc(runDay(p.r.date))}${p.r.is_race ? ' · Race' : ''}</b>${fmtPace(p.gap)}/${esc(st.unit)} GAP at ${Math.round(p.hr)} bpm<br>Efficiency ${p.x.efficiency.toFixed(2)} · ${two(dist(p.r.distance_m))} ${esc(st.unit)}`);
   }
   /* The days a range covers, for the fitness chart. */
   function rangeDays(range) {
@@ -628,10 +660,10 @@
     const S = st.training.settings, rows = zoneWeeks(list, today());
     const last4 = rows.slice(-4).reduce((a, r) => a.map((v, k) => v + r.z[k]), [0, 0, 0]), tot = last4.reduce((a, v) => a + v, 0);
     return fold('intensity', 'Intensity', tot ? `${Math.round(last4[0] / tot * 100)}% easy, last 4 weeks` : '', `
-      <p class="muted">Minutes each week by heart rate. ${tot ? `Last 4 weeks: <b>${Math.round(last4[0] / tot * 100)}% easy</b>.` : ''} Most endurance athletes do about 80% of their training easy; for keeping a comeback steady, more is fine.</p>
+      <p class="muted">Minutes each week by heart rate.</p>
       <div class="chart-key"><span style="--k:var(--c-easy)"><i class="bar"></i>Easy, under ${S.easy_max} bpm</span><span style="--k:var(--c-tempo)"><i class="bar"></i>Moderate</span><span style="--k:var(--c-intervals)"><i class="bar"></i>Hard, ${S.hard_min}+ bpm</span></div>
       <div class="chart" id="stats-zones"></div>
-      <p class="muted small">Easy ends at ${S.hr_easy_max ? 'your setting' : '80% of max heart rate'}, about where breathing first picks up (the first ventilatory threshold); hard starts at 90% of max. Formula zones are rough: if ${S.easy_max} bpm doesn’t feel like the point where you could no longer talk in full sentences, set your own in <a href="#settings">Settings</a>.</p>`);
+      <p class="muted small"><a href="#settings">Change zones</a></p>`, 'half');
   }
 
   /* Central Park climbs and full loops: the same stretch every time, so times compare directly. */
@@ -656,7 +688,7 @@
       <p class="muted small">The whole run, including getting to and from the loop.</p>` : '';
     const hh = efforts.harlem_hill, hhBest = hh && Math.min(...hh.map(o => o.e.secs));
     return fold('bench', 'Central Park benchmarks', hh ? `Harlem Hill best ${clock(hhBest)}` : '', `
-      <p class="muted">The same stretch every time, so these compare directly: the same time at a lower heart rate is progress too. Highlighted: fastest.</p>
+      <p class="muted">Highlighted: fastest.</p>
       ${keys.map(segTable).join('')}${loopTable}`, 'bench');
   }
 
@@ -675,15 +707,15 @@
       `<tr><td class="nw"><a href="#runs/${x.id}">${esc(runDay(x.date))}</a></td><td class="n">${two(dist(x.distance_m))}</td><td class="n">${clock(x.secs)}</td><td class="n">${one(x.vdot)}</td><td class="small">${esc(effortWord[x.effort])}${x.hr_share ? ` <span class="muted">(${Math.round(x.hr_share * 100)}% of max HR)</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
     const five = p && p.times.find(x => x.key === '5k');
     return fold('predict', 'Race predictor', five ? `5K ${p.effort === 'below' ? '≤ ' : ''}${clock(five.secs)}` : '', `${head}
-      <p class="muted small">Daniels’ VDOT: the time you could run at other distances with the same fitness, from your best race in the last 120 days. Where you’ve actually run a distance faster in that time (the fastest stretch of any run), that time shows instead. It assumes an all-out race and training for the distance, so it’s optimistic for distances you haven’t built up to; the half most of all, until your long runs are longer. A race averaging under 85% of max heart rate counts as below race effort.</p>
-      ${table}`);
+      <p class="muted small">Assumes an all-out race and training for the distance, so longer ones are optimistic.</p>
+      ${table}`, 'half');
   }
 
   function trainingSection(range) {
     if (st.trError) return `<section class="chart-card full"><h2>Training</h2><p class="muted small">${esc(st.trError)}</p></section>`;
     if (!st.training) return '';
     const long = longRunCard();
-    const extra = `${benchCard()}${predictCard()}`;
+    const extra = `${predictCard()}${benchCard()}`;
     if (trNeeds()) {
       return `${long}${extra}<section class="chart-card full"><h2>Load and pace at heart rate</h2>
         <p class="muted">Add your max and resting heart rate and a load formula in <a href="#settings">Settings</a> to see training load, fitness and fatigue, and pace at a fixed heart rate.</p></section>`;
@@ -699,19 +731,17 @@
     const est = range.shown.filter(r => (trOf(r.id) || {}).trimp_est).length;
     return `${long}
       ${fold('refpace', `Pace at ${ref} bpm`, latestRef ? `Latest ${fmtPace(perUnit(latestRef))}/${esc(st.unit)}` : '', `${range.select}
-        <p class="muted">Each run’s GAP (grade-adjusted pace), scaled to ${ref} bpm, your typical easy heart rate lately. Faster is higher, and means fitter. From the part after the first 10 minutes; runs need 15 minutes more with heart rate.</p>
+        <p class="muted">GAP scaled to ${ref} bpm. Faster is higher.</p>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
-        ${withRef.length ? '<div class="chart" id="stats-refpace"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
-        <p class="muted small">Heat raises heart rate at the same effort, so warm runs read slower. They’re marked, not corrected.</p>`)}
+        ${withRef.length ? '<div class="chart" id="stats-refpace"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}`, 'half')}
       ${fold('ef', 'Efficiency factor', latestEf ? `Latest ${latestEf.toFixed(2)}` : '', `${range.select}
-        <p class="muted">Each run’s grade-adjusted speed, in metres a minute, divided by its heart rate: how far each heartbeat carries you. Higher means fitter. From the part after the first 10 minutes, like pace at ${ref} bpm, but it needs no resting heart rate or reference. Other apps may use yards a minute, which reads about 9% higher.</p>
+        <p class="muted">Grade-adjusted metres per heartbeat. Higher is fitter.</p>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm (75°F+ or dew point 60°F+)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
-        ${withEf.length ? '<div class="chart" id="stats-ef"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}
-        <p class="muted small">Compare runs of a similar kind: a steady easy run and a race, or a hot day and a cool one, aren’t like for like.</p>`)}
+        ${withEf.length ? '<div class="chart" id="stats-ef"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}`, 'half')}
       ${fold('efmap', 'Heart rate and pace by run', withMap.length ? `${plural(withMap.length, 'run')}` : '', `${range.select}
-        <p class="muted">One dot for each run: its heart rate against its GAP (grade-adjusted pace: the flat pace for the same effort), both from the part after the first 10 minutes. The dotted curves are equal efficiency factor, so a run further along the same curve was faster, not fitter, and a run below and right of the others was more efficient. Older runs are fainter.</p>
+        <p class="muted">Heart rate against GAP. Below and to the right is more efficient; older runs are fainter.</p>
         <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--warn)"><i class="bar dot"></i>Warm</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span></div>
-        ${withMap.length ? '<div class="chart" id="stats-efmap"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}`)}
+        ${withMap.length ? '<div class="chart" id="stats-efmap"></div>' : `<p class="muted small">No runs with heart rate${esc(range.label)} yet.</p>`}`, 'half')}
       ${fold('fitness', 'Fitness, fatigue and form', `Fitness ${Math.round(nowRow[2])} · form ${Math.round(nowRow[2] - nowRow[3]) < 0 ? '−' : ''}${Math.abs(Math.round(nowRow[2] - nowRow[3]))}`, `${range.select}
         <section class="stats run-facts">
           <div class="stat"><span class="label">Fitness</span><strong>${Math.round(nowRow[2])}</strong><span class="muted small">42-day load</span></div>
@@ -719,8 +749,8 @@
           <div class="stat"><span class="label">Form</span><strong>${Math.round(nowRow[2] - nowRow[3])}</strong><span class="muted small">Fitness − fatigue</span></div>
         </section>
         <div class="chart-key"><span style="--k:var(--primary)"><i></i>Fitness</span><span style="--k:var(--c-tempo)"><i></i>Fatigue</span><span style="--k:var(--c-run)"><i></i>Form (shaded from zero)</span></div>
-        <div class="chart" id="stats-fitness"></div>
-        <p class="muted small">Load is Banister’s TRIMP: minutes, weighted more the harder your heart works. Fitness and fatigue are its 42- and 7-day averages (Banister’s model, as in TrainingPeaks and Runalyze). A picture of your training, not a prediction.${est ? ` ${plural(est, 'run')}${esc(range.label)} had no heart rate, so their load is estimated from their minutes.` : ''}</p>`)}
+        <div class="chart" id="stats-fitness"></div>${est ? `
+        <p class="muted small">Load estimated for ${plural(est, 'run')} without heart rate.</p>` : ''}`, 'half')}
       ${zonesCard(runs())}${extra}`;
   }
 
@@ -811,20 +841,27 @@
     root.innerHTML = `${head()}
       <section class="stats">${periods(list, t, st.index.since).map(tile).join('')}</section>
       <div class="charts">
-        <section class="chart-card"><h2>Weekly distance</h2>
+        <section class="chart-card full"><h2>Weekly distance</h2>
           <p class="muted">${wkMax > 0 ? `Biggest week: ${one(wkMax)} ${esc(st.unit)}.` : 'No runs in these weeks.'} Shaded: this week.</p>
           <div class="chart" id="stats-weekly"></div></section>
         <section class="chart-card"><div class="runs-head"><h2>Pace</h2>${range.select}</div>
           <p class="muted">Minutes per ${esc(st.unit)}, from moving time. Faster is higher.</p>
           <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span><span style="--k:var(--primary)"><i></i>Last 5 runs</span></div>
           <div class="chart" id="stats-pace"></div></section>
+        <section class="chart-card"><div class="runs-head"><h2>Pace and distance</h2>${range.select}</div>
+          <p class="muted">Distance across, in ${esc(st.unit)}. Faster is higher.</p>
+          <div class="chart-key"><span style="--k:var(--c-run)"><i class="bar dot"></i>Run (older is fainter)</span><span style="--k:var(--c-race)"><i class="bar ring"></i>Race</span></div>
+          <div class="chart" id="stats-pacedist"></div></section>
       </div>
       ${fold('runs', 'Runs', `${plural(all.n, 'run')} · ${one(dist(all.m))} ${esc(st.unit)} · ${esc(hours(all.s))}${esc(range.label)}`, `${range.select}${table(range.shown)}`)}
       ${achSummary()}
       ${shoesSummary()}
       <div class="charts">${trainingSection(range)}</div>`;
     drawWeekly(document.getElementById('stats-weekly'), wk);
-    if (range.shown.some(r => paceOf(r.duration_s, r.distance_m) != null)) drawPace(document.getElementById('stats-pace'), range.shown);
+    if (range.shown.some(r => paceOf(r.duration_s, r.distance_m) != null)) {
+      drawPace(document.getElementById('stats-pace'), range.shown);
+      drawPaceDist(document.getElementById('stats-pacedist'), range.shown);
+    }
     const refHost = document.getElementById('stats-refpace'), fitHost = document.getElementById('stats-fitness');
     if (refHost) drawRefPace(refHost, range.shown);
     const efHost = document.getElementById('stats-ef');
@@ -1027,6 +1064,14 @@
     const table = rows ? `<div class="scroll records" tabindex="0" aria-label="${esc(d.title)}"><table><thead><tr><th></th><th class="n">Time</th><th class="n">Previous best</th>${extra ? `<th class="n">${extra[0]}</th>` : ''}<th class="n">Run</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
     return `<section class="ach-block"><h2>${esc(d.title)}</h2>${note ? `<p class="muted">${note}</p>` : ''}${table}</section>`;
   }
+  /* Achievements with a fixed set to fill (dates, hours, distances): each one, linked to the run that did it. */
+  function achSlots(a) {
+    const name = k => (a.unit === 'hours' ? `${k % 12 || 12} ${k < 12 ? 'AM' : 'PM'}` : a.unit === 'distances' ? `${k} mi` : String(k));
+    const tiles = a.slots.map(s => (s.run
+      ? `<li class="got"><a href="#runs/${s.run}" aria-label="${esc(`${name(s.key)}: done ${runDay(s.date, null)}. Open the run`)}"><strong>${esc(name(s.key))}</strong><span class="small">${esc(runDay(s.date, null))}</span></a></li>`
+      : `<li aria-label="${esc(`${name(s.key)}: to go`)}"><strong>${esc(name(s.key))}</strong></li>`)).join('');
+    return `<section class="ach-block"><ul class="ach-slots">${tiles}</ul></section>`;
+  }
   function achLadder(a, list) {
     const when = e => `<a href="#runs/${e.run}">${esc(fmtDate(e.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</a>`;
     const target = (v, u) => (u && u !== 'records' && u !== 'runs' ? (u === 'time' ? `under ${clock(v)}` : amount(v, u)) : u === 'runs' ? amount(v, u) : '');
@@ -1070,9 +1115,9 @@
     root.innerHTML = `${back}
       <div class="ach-detail"><p class="muted small">${esc(a.group)}</p><h1>${esc(a.name)}</h1><p>${esc(a.description)}</p>
         ${achCard(a).replace(/^<article class="ach[^"]*">.*?<\/p>/s, '<div class="ach-status">').replace(/<\/article>$/, '</div>')}</div>
-      ${achDetail(a)}
+      ${a.slots ? achSlots(a) : `${achDetail(a)}
       ${st.index ? achBehind(a) : a.earned.length ? '<p class="muted">Loading the runs…</p>' : ''}
-      ${achLadder(a, list)}
+      ${achLadder(a, list)}`}
       <p class="back-bottom">${back}</p>`;
   }
   function runAchievements(id) {
